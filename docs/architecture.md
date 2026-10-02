@@ -91,8 +91,12 @@ todo-cli/
 docs/
 ```
 
-## 运行
+## 运行与部署
 
-- server：`node todo-server/src/index.js`，端口 `PORT`（默认 7423），数据文件 `DATA_DIR`（默认 `./data`）。
-- cli：`TASKS_SERVER=http://localhost:7423 ./todo-cli/task list`。
-- Docker：server + web 同容器（server 托管静态页），一个端口即可。
+**架构模型：server 永远在（单可执行文件形态），客户端（CLI/Web）装任意处、纯连接。**
+
+- 直接运行：`node todo-server/src/index.js`（`PORT` 默认 7423，`DATA_DIR` 默认 `./data`）
+- Docker：`docker build -t todo-workbench . && docker run -d -p 7423:7423 -v todo-data:/data todo-workbench`（或 `docker compose up -d`）
+- 单文件可执行（规划中 #28）：`todo.mjs`（server+web 内联）拖入项目 `.todo/runtime/`，`node .todo/runtime/todo.mjs` 即起，数据落 `DATA_DIR`
+- cli：`task …`（装于 `~/.local/share/todo/bin` 等任意位置），`TASKS_SERVER` 指向 server、`TASKS_PAGE` 选页
+- 旧原型 tasks.sh 已退役，仅作语义参考

@@ -1,0 +1,14 @@
+# 用法: docker compose up -d（需 compose 插件）或:
+#   docker build -t todo-workbench . && docker run -d -p 7423:7423 -v todo-data:/data todo-workbench
+services:
+  todo:
+    build: .
+    container_name: todo-server
+    ports:
+      - "${PORT:-7423}:7423"
+    volumes:
+      - todo-data:/data
+    restart: unless-stopped
+
+volumes:
+  todo-data:
