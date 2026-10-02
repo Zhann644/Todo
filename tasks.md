@@ -37,3 +37,9 @@
 #17 🔲 Docker 化：server + web 一键部署
 #18 🔲 tasks.sh 兼容层评估（指向 server 的薄封装）或正式退役
 #24 ✅ 启动/停止脚本 scripts/start.sh（start/stop/restart/status，启动前清理端口残留进程，健康检查+日志）
+
+## 05-便携与嵌入（目标：复制文件即用，无进程、无安装）
+#25 🔲 CLI 本地模式：无 TASKS_SERVER 时直读写 .todo/tasks.json（JSON+原子写，任意 Node≥18；git 友好，不落地 SQLite）
+#26 🔲 server 库化补丁：BASE_PATH 子路径挂载（/api/* 与静态资源支持前缀），文档化各框架接入胶水
+#27 🔲 tasks.md 行格式导入/导出（task export > tasks.md / task import，v2 格式作为跨工具数据货币）
+#28 🔲 单文件发行版 todo.mjs：make-dist 脚本将 server+web 内联为单文件，node todo.mjs 即起（20 行拼接脚本，非打包器）
