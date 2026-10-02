@@ -4,33 +4,58 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>ToDo 工作台</title>
-<style>
-  body { font-family: system-ui, sans-serif; max-width: 640px; margin: 48px auto; padding: 0 16px; color: #1a1a1a; }
-  h1 { font-size: 20px; } .card { border: 1px solid #e0e0e0; border-radius: 8px; padding: 16px; margin: 12px 0; }
-  .ok { color: #0a7d32; } .bad { color: #b3261e; } code { background: #f4f4f4; padding: 2px 5px; border-radius: 4px; font-size: 13px; }
-  li { margin: 4px 0; }
-</style>
+<link rel="stylesheet" href="style.css">
 </head>
 <body>
-<h1>ToDo 人机协同工作台</h1>
-<div class="card" id="status">连接中…</div>
-<div class="card">
-  <strong>API 预览</strong>（完整规范见 docs/api.md）
-  <ul>
-    <li><code>GET /api/pages</code> — 页列表</li>
-    <li><code>GET /api/open</code> — 跨页待办切片（Agent 会话恢复）</li>
-    <li><code>GET /api/stats</code> — 各页状态计数</li>
-  </ul>
-</div>
-<script>
-fetch('/api/stats').then(r => r.json()).then(pages => {
-  document.getElementById('status').innerHTML =
-    '<span class="ok">● server 已连接</span>，共 ' + pages.length + ' 个打开的页' +
-    (pages.length ? '<ul>' + pages.map(p =>
-      `<li>#${p.page.id} ${p.page.title} — 总 ${p.total}，待办 ${p.open}</li>`).join('') + '</ul>' : '');
-}).catch(() => {
-  document.getElementById('status').innerHTML = '<span class="bad">● 无法连接 server</span>';
-});
-</script>
+<aside id="sidebar">
+  <div class="app-title">To-Do 工作台</div>
+  <button id="btn-new-page" class="btn btn-accent btn-block">＋ 新建页</button>
+  <div class="nav-label">打开的页</div>
+  <nav id="page-list" class="page-list"></nav>
+  <div class="nav-label" id="archive-label" style="display:none">归档（封存只读）</div>
+  <nav id="archive-list" class="page-list"></nav>
+  <div id="conn" class="conn">连接中…</div>
+</aside>
+
+<main id="main">
+  <div id="toast" class="toast"></div>
+
+  <header id="page-header" class="hidden">
+    <div class="page-title-row">
+      <h1 id="page-title" title="双击重命名"></h1>
+      <span id="page-badge" class="badge"></span>
+      <div class="spacer"></div>
+      <button id="btn-archive-page" class="btn">归档此页</button>
+    </div>
+    <div class="progress-row">
+      <div class="progress" id="page-progress"></div>
+      <div class="progress-legend" id="progress-legend"></div>
+    </div>
+    <nav class="tabs" id="filter-tabs"></nav>
+  </header>
+
+  <section id="task-list"></section>
+
+  <footer id="add-bar" class="add-bar">
+    <input id="input-section" class="input" list="section-options" placeholder="分区（可选）">
+    <datalist id="section-options"></datalist>
+    <input id="input-desc" class="input grow" placeholder="输入任务描述，回车立卡">
+    <button id="btn-add" class="btn btn-accent">添加</button>
+  </footer>
+</main>
+
+<dialog id="modal">
+  <form id="modal-form">
+    <h2 id="modal-title"></h2>
+    <p id="modal-text"></p>
+    <input id="modal-input" class="input" style="display:none">
+    <div class="modal-actions">
+      <button type="button" id="modal-cancel" class="btn">取消</button>
+      <button type="submit" id="modal-ok" class="btn btn-accent">确定</button>
+    </div>
+  </form>
+</dialog>
+
+<script src="app.js"></script>
 </body>
 </html>

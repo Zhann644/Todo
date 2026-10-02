@@ -1,0 +1,282 @@
+/* ToDo 工作台 — Windows 10 浅色风格：矩形、1px 描边、无圆角、无重阴影 */
+:root {
+  --bg: #f3f3f3;
+  --surface: #ffffff;
+  --border: #d1d1d1;
+  --border-strong: #adadad;
+  --border-light: #eaeaea;
+  --text: #1a1a1a;
+  --text-dim: #616161;
+  --accent: #0078d4;
+  --accent-hover: #106ebe;
+  --accent-light: #e5f1fb;
+  --done: #107c10;
+  --doing: #ca5010;
+  --todo-seg: #c4c4c4;
+  --ask: #8764b8;
+  --cancel: #a4262c;
+  --danger-light: #fde7e9;
+}
+
+* { box-sizing: border-box; border-radius: 0; }
+html, body { height: 100%; }
+body {
+  margin: 0;
+  display: flex;
+  font: 14px/1.5 "Segoe UI", "Microsoft YaHei", system-ui, sans-serif;
+  background: var(--bg);
+  color: var(--text);
+}
+h1, h2, p { margin: 0; }
+.hidden { display: none !important; }
+.spacer { flex: 1; }
+
+/* ── 布局 ── */
+#sidebar {
+  width: 272px;
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  background: var(--bg);
+  border-right: 1px solid var(--border);
+  padding: 12px;
+  gap: 2px;
+}
+#main {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  background: var(--surface);
+}
+
+/* ── 侧栏 ── */
+.app-title { font-size: 16px; font-weight: 600; padding: 4px 4px 12px; }
+.nav-label {
+  font-size: 11px;
+  color: var(--text-dim);
+  padding: 12px 4px 4px;
+  border-bottom: 1px solid var(--border);
+  margin-bottom: 4px;
+}
+.page-list { display: flex; flex-direction: column; gap: 2px; max-height: 40vh; overflow-y: auto; }
+.page-item {
+  padding: 7px 9px;
+  cursor: pointer;
+  border: 1px solid transparent;
+  border-left: 3px solid transparent;
+}
+.page-item:hover { background: var(--accent-light); }
+.page-item.active {
+  background: var(--surface);
+  border-color: var(--border);
+  border-left-color: var(--accent);
+}
+.page-item.archived { opacity: .72; }
+.pi-title { display: flex; align-items: center; gap: 6px; overflow: hidden; }
+.pi-title .t { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pi-meta { font-size: 11px; color: var(--text-dim); }
+.mini { height: 4px; border: 1px solid var(--border); margin: 4px 0 3px; background: var(--surface); }
+.mini-fill { height: 100%; background: var(--done); }
+.conn { margin-top: auto; padding-top: 12px; font-size: 12px; color: var(--text-dim); }
+.conn .ok { color: var(--done); }
+.conn .bad { color: var(--cancel); }
+
+/* ── 控件 ── */
+.btn {
+  font: inherit;
+  padding: 5px 14px;
+  background: var(--surface);
+  border: 1px solid var(--border-strong);
+  cursor: pointer;
+  color: var(--text);
+}
+.btn:hover { background: var(--accent-light); border-color: var(--accent); }
+.btn:active { background: var(--accent); color: #fff; border-color: var(--accent); }
+.btn-accent { background: var(--accent); border-color: var(--accent); color: #fff; }
+.btn-accent:hover { background: var(--accent-hover); border-color: var(--accent-hover); color: #fff; }
+.btn-danger { background: var(--cancel); border-color: var(--cancel); color: #fff; }
+.btn-danger:hover { background: #8f1f24; border-color: #8f1f24; }
+.btn-block { width: 100%; }
+.mini-btn { padding: 2px 8px; font-size: 12px; visibility: hidden; }
+.task:hover .mini-btn { visibility: visible; }
+
+.input {
+  font: inherit;
+  padding: 5px 8px;
+  border: 1px solid var(--border-strong);
+  background: var(--surface);
+  color: var(--text);
+}
+.input:focus { outline: none; border-color: var(--accent); border-bottom-width: 2px; padding-bottom: 4px; }
+.input.grow { flex: 1; }
+.input.inline { width: 100%; }
+
+/* ── 页头 ── */
+#page-header { border-bottom: 1px solid var(--border); padding: 14px 20px 0; }
+.page-title-row { display: flex; align-items: center; gap: 10px; }
+.page-title-row h1 { font-size: 18px; font-weight: 600; cursor: text; }
+.badge {
+  font-size: 11px;
+  padding: 1px 8px;
+  border: 1px solid var(--border-strong);
+  color: var(--text-dim);
+  flex: none;
+}
+.badge-open { border-color: var(--accent); color: var(--accent); }
+.badge-archived { background: var(--bg); }
+
+.progress-row { display: flex; align-items: center; gap: 14px; padding: 10px 0; }
+.progress {
+  display: flex;
+  width: 260px;
+  height: 8px;
+  border: 1px solid var(--border);
+  background: var(--surface);
+}
+.progress .seg { height: 100%; }
+.progress-legend { display: flex; gap: 12px; flex-wrap: wrap; font-size: 12px; color: var(--text-dim); }
+.legend-item { display: inline-flex; align-items: center; gap: 4px; }
+.legend-item .dot { width: 8px; height: 8px; display: inline-block; border: 1px solid rgba(0,0,0,.15); }
+.dot.done, .seg.done { background: var(--done); }
+.dot.doing, .seg.doing { background: var(--doing); }
+.dot.todo, .seg.todo { background: var(--todo-seg); }
+.dot.ask, .seg.ask { background: var(--ask); }
+.dot.cancel, .seg.cancel { background: var(--cancel); }
+
+.tabs { display: flex; margin-top: 4px; }
+.tab {
+  font: inherit;
+  padding: 6px 14px;
+  background: none;
+  border: 1px solid transparent;
+  border-bottom: none;
+  margin-bottom: -1px;
+  color: var(--text-dim);
+  cursor: pointer;
+}
+.tab:hover { color: var(--text); }
+.tab.active {
+  background: var(--surface);
+  border-color: var(--border);
+  color: var(--text);
+  font-weight: 600;
+}
+.tab .count { font-size: 11px; color: var(--text-dim); margin-left: 5px; }
+
+/* ── 任务列表 ── */
+#task-list { flex: 1; overflow-y: auto; }
+.empty { padding: 48px; text-align: center; color: var(--text-dim); }
+.section-header {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 20px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text-dim);
+  background: var(--bg);
+  border-top: 1px solid var(--border-light);
+  border-bottom: 1px solid var(--border-light);
+}
+.sec-count { font-weight: 400; }
+.task {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 8px 20px;
+  border-bottom: 1px solid var(--border-light);
+}
+.task:hover { background: #fafafa; }
+.status-chip {
+  flex: none;
+  width: 24px;
+  height: 24px;
+  font: inherit;
+  font-size: 13px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: var(--surface);
+  border: 1px solid var(--border-strong);
+  cursor: pointer;
+}
+.status-chip.done { border-color: var(--done); }
+.status-chip.doing { border-color: var(--doing); }
+.status-chip.todo { color: var(--text-dim); }
+.status-chip.ask { border-color: var(--ask); }
+.status-chip.cancel { border-color: var(--cancel); }
+.task-body { flex: 1; min-width: 0; }
+.desc { cursor: text; word-break: break-all; }
+.task.done .desc { text-decoration: line-through; color: var(--text-dim); }
+.task.cancel .desc { color: var(--text-dim); text-decoration: line-through; }
+.note { font-size: 12px; color: var(--text-dim); margin-top: 2px; }
+.meta { font-size: 11px; color: #9a9a9a; margin-top: 2px; }
+.task-actions { display: flex; gap: 4px; flex: none; }
+
+/* ── 底部添加栏 ── */
+.add-bar {
+  display: flex;
+  gap: 8px;
+  padding: 10px 20px;
+  border-top: 1px solid var(--border);
+  background: var(--bg);
+}
+.add-bar .input:first-child { width: 160px; }
+
+/* ── 弹层 ── */
+.menu {
+  position: fixed;
+  z-index: 100;
+  min-width: 150px;
+  background: var(--surface);
+  border: 1px solid var(--border-strong);
+  box-shadow: 2px 2px 8px rgba(0, 0, 0, .18);
+}
+.menu button {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  font: inherit;
+  padding: 7px 12px;
+  background: none;
+  border: none;
+  cursor: pointer;
+  text-align: left;
+}
+.menu button:hover { background: var(--accent-light); }
+.chip-sym { width: 18px; text-align: center; }
+.chip-sym.done { color: var(--done); }
+.chip-sym.doing { color: var(--doing); }
+.chip-sym.todo { color: var(--text-dim); }
+.chip-sym.ask { color: var(--ask); }
+.chip-sym.cancel { color: var(--cancel); }
+
+dialog {
+  border: 1px solid var(--border-strong);
+  padding: 20px;
+  min-width: 340px;
+  background: var(--surface);
+}
+dialog::backdrop { background: rgba(0, 0, 0, .3); }
+dialog h2 { font-size: 16px; margin-bottom: 8px; }
+dialog p { color: var(--text-dim); margin-bottom: 8px; }
+dialog .input { width: 100%; margin: 8px 0 4px; }
+.modal-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 16px; }
+
+/* ── Toast ── */
+.toast {
+  position: fixed;
+  top: 14px;
+  right: 14px;
+  z-index: 200;
+  padding: 8px 14px;
+  background: var(--surface);
+  border: 1px solid var(--border-strong);
+  border-left: 3px solid var(--accent);
+  box-shadow: 2px 2px 8px rgba(0, 0, 0, .18);
+  display: none;
+  max-width: 360px;
+}
+.toast.err { border-left-color: var(--cancel); }
