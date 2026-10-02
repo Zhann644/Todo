@@ -141,7 +141,7 @@ test('list 过滤：open / all / 单状态', async () => {
     await patch(ids[0], '🚧');
     await patch(ids[1], '✅');
 
-    const list = async (f) => (await (await fetch(`${taskUrl}${f ? `?filter=${f}` : ''}`)).json()).map((t) => t.split(' ')[0]);
+    const list = async (f) => (await (await fetch(`${taskUrl}${f ? `?filter=${f}` : ''}`)).json()).map((t) => t.line.split(' ')[0]);
     // 默认 open = 🚧+🔲+❓，不含 ✅/❌
     assert.deepEqual(await list(), ['#1', '#3']);
     assert.deepEqual(await list('all'), ['#1', '#2', '#3']);
@@ -176,8 +176,8 @@ test('跨页：/api/open 切片、/api/stats、/api/search', async () => {
     // open 切片：按页分组，只含 open 任务
     const groups = await (await fetch(`${base}/api/open`)).json();
     assert.equal(groups.length, 2);
-    assert.deepEqual(groups[0].tasks, ['#1 🔲 写后端']);
-    assert.deepEqual(groups[1].tasks, ['#1 🔲 买菜']);
+    assert.deepEqual(groups[0].tasks.map((t) => t.line), ['#1 🔲 写后端']);
+    assert.deepEqual(groups[1].tasks.map((t) => t.line), ['#1 🔲 买菜']);
 
     // stats：p1 total=2 open=1
     const stats = await (await fetch(`${base}/api/stats`)).json();

@@ -70,7 +70,7 @@ function openSlice(db) {
           `SELECT * FROM tasks WHERE page_id = ? AND status IN (${OPEN_STATUSES.map(() => '?').join(',')}) ORDER BY seq`,
         )
         .all(p.id, ...OPEN_STATUSES)
-        .map(toLine),
+        .map((r) => ({ ...r, line: toLine(r) })),
     }));
 }
 

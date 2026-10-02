@@ -14,6 +14,8 @@ function shapeTask(r) {
   return { ...t, line: toLine(t) };
 }
 
+const shapeRow = (r) => ({ ...r, line: toLine(r) });
+
 function getTaskRow(db, id) {
   const row = db
     .prepare(
@@ -44,7 +46,7 @@ export function register(router, db) {
     return db
       .prepare(`SELECT * FROM tasks WHERE ${where} ORDER BY seq`)
       .all(...args)
-      .map(toLine);
+      .map(shapeRow);
   });
 
   // 单任务

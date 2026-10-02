@@ -20,10 +20,10 @@
 #23 ✅ 实现 db.js：建表（pages/tasks）、WAL 模式
 
 ## 02-todo-cli（Agent 用）
-#10 🔲 todo-cli 骨架：对接 server API，替代直接操作文件
-#11 🔲 迁移 tasks.sh 全部语义，保持命令名与输出格式兼容
-#21 🔲 cli 页命令：page list/add/archive，当前页选择（TASKS_PAGE 或 .tasks-page）
-#12 🔲 输出精简（省 token）与清晰错误处理；支持 TASKS_SERVER 地址环境变量
+#10 ✅ todo-cli 骨架：对接 server API，替代直接操作文件 —— 单文件 Node ≥18 内置 fetch，零依赖
+#11 ✅ 命令集全新设计（不逐条兼容旧 tasks.sh 语义；保留 list/add/done 消费约定与行格式输出）
+#21 ✅ cli 页命令：page list/add/use/rename/archive，当前页（TASKS_PAGE > ~/.tasks-page，首用自动 pin）
+#12 ✅ 输出精简（省 token）与清晰错误处理；支持 TASKS_SERVER / TASKS_PAGE 环境变量
 
 ## 03-todo-web（人用）
 #13 🔲 todo-web 骨架与页面框架
@@ -36,3 +36,4 @@
 #16 ❌ 旧数据迁移——属另一项目，不做 —— 用户确认无需迁移
 #17 🔲 Docker 化：server + web 一键部署
 #18 🔲 tasks.sh 兼容层评估（指向 server 的薄封装）或正式退役
+#24 ✅ 启动/停止脚本 scripts/start.sh（start/stop/restart/status，启动前清理端口残留进程，健康检查+日志）

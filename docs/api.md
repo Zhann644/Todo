@@ -59,32 +59,37 @@ Base URL: `http://<host>:7423/api`
 
 ## 跨页查询
 
-### GET /open?section=<关键词>
-Agent 会话恢复切片：所有 **open 页** 的 open 任务，按页分组：
+### GET /api/open
+Agent 会话恢复切片：所有 **open 页** 的 open 任务，按页分组；任务为对象数组（含 `line`）：
 
 ```json
 [
   { "page": { "id": 1, "title": "工作台开发" },
-    "tasks": ["#3 🔲 定义...", "#5 🚧 ..."] }
+    "tasks": [ { "seq": 3, "status": "🔲", "desc": "...", "line": "#3 🔲 定义...", "..." : "" } ] }
 ]
 ```
 
 ### GET /stats?include=archived
 全局统计：每页各状态计数（对应原型 `stats` + `sections` 合并）。
 
-## CLI 命令映射（todo-cli）
+## CLI（todo-cli/task.js，Node ≥18 单文件，零依赖）
+
+当前页解析：`TASKS_PAGE` 环境变量优先，其次 `~/.tasks-page`；首次使用自动 pin 第一个 open 页。
 
 | 命令 | API |
 |---|---|
-| `page list [all]` | GET /pages |
-| `page add "标题"` | POST /pages |
-| `page archive N` | POST /pages/:id/archive |
-| `list [filter]` | GET /pages/当前页/tasks?filter=… |
-| `show N` | GET /tasks/:id |
-| `add [-s 分区] "描述"` | POST /pages/:id/tasks |
-| `start N` / `done N [备注]` / `cancel N [原因]` / `set N 状态 [备注]` | PATCH /tasks/:id |
-| `edit N "新描述"` | PATCH /tasks/:id |
-| `find 关键词` | GET /search?q=… （跨 open 页搜索） |
-| `open`（会话恢复） | GET /open |
+| `task page [current]` | GET /api/pages/:id |
+| `task page list [all]` | GET /api/pages[?include=archived] |
+| `task page add <标题>` | POST /api/pages（并设为当前页） |
+| `task page use <id>` | GET /api/pages/:id + 本地 pin |
+| `task page rename <id> <标题>` | PATCH /api/pages/:id |
+| `task page archive <id>` | POST /api/pages/:id/archive |
+| `task list [open\|all\|状态符\|关键词]` | GET /api/pages/:id/tasks?filter=…（关键词为本地过滤） |
+| `task add [-s 分区] <描述...>` | POST /api/pages/:id/tasks |
+| `task show <n>` | GET /api/pages/:id/tasks?filter=all 本地按 seq 定位 |
+| `task start/done/cancel/set/edit <n>` | PATCH /api/tasks/:id |
+| `task rm <n>` | DELETE /api/tasks/:id |
+| `task open` | GET /api/open |
+| `task stats [all]` | GET /api/stats[?include=archived] |
 
-当前页：cli 通过 `TASKS_PAGE` 环境变量或本地 `.tasks-page` 记录，缺省取 id 最小的 open 页。
+服务启停：`scripts/start.sh [start|stop|restart|status]`（启动前自动清理端口残留进程）。
