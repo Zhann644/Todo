@@ -35,11 +35,13 @@ Base URL: `http://<host>:7423/api`
 
 ### GET /pages/:id/tasks?filter=<f>
 页内任务列表。`f` ∈ `open`（默认，🚧🔲❓）| `all` | 单个状态符（✅🚧🔲❓❌）。
-按 `seq` 排序。行渲染格式（CLI 直接输出）：
+按 `seq` 排序。**返回渲染后的行字符串数组**（CLI 直接逐行打印）：
 
+```json
+["#1 🔲 定义数据模型 —— 已落地", "#3 🚧 实现路由"]
 ```
-#<seq> <status> <desc>[ —— <note>]
-```
+
+单任务对象（GET /tasks/:id、POST/PATCH 返回值）含 `line` 字段，即上述行格式。
 
 ### GET /tasks/:id
 单任务完整对象。

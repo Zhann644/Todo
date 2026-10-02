@@ -1,0 +1,14 @@
+{
+  "name": "todo-server",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "ToDo 人机协同工作台统一后端（零 npm 依赖）",
+  "scripts": {
+    "start": "node src/index.js",
+    "test": "node --test test/"
+  },
+  "engines": {
+    "node": ">=22.13"
+  }
+}
