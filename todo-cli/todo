@@ -304,6 +304,24 @@ if (!cmd || cmd === 'help' || cmd === '-h' || cmd === '--help') {
         return;
       }
 
+      case 'note': {
+        const t = await resolveTask(Number(rest[0]));
+        const flags = rest.slice(1);
+        if (flags[0] === '-s') {
+          const v = flags.slice(1).join(' ').trim();
+          const r = await api('PATCH', `/api/tasks/${t.id}`, { noteSet: v });
+          return console.log(r.line);
+        }
+        if (flags[0] === '-c') {
+          const r = await api('PATCH', `/api/tasks/${t.id}`, { noteSet: '' });
+          return console.log(r.line);
+        }
+        const note = flags.join(' ').trim();
+        if (!note) return console.log(t.note || '（无备注）');
+        const r = await api('PATCH', `/api/tasks/${t.id}`, { note });
+        return console.log(r.line);
+      }
+
       // ── 跨页 ──
       case 'open': {
         const groups = await api('GET', '/api/open');

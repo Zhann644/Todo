@@ -9,6 +9,7 @@ import { HttpError } from './errors.js';
 
 
 // CORS：web 与 API 分机部署时必须
+const BASE_PATH = (process.env.BASE_PATH || '').replace(/\/+$/, ''); // 子路径挂载（#7）
 const CORS_ORIGINS = (process.env.CORS_ORIGIN || '*').split(',').map((s) => s.trim());
 const CORS_BASE = {
   'Access-Control-Allow-Methods': 'GET, POST, PATCH, DELETE, OPTIONS',
@@ -114,8 +115,19 @@ export function createApp() {
         return res.end();
       }
       const url = new URL(req.url, 'http://localhost');
-      if (url.pathname.startsWith('/api/')) {
-        const m = router.find(req.method, url.pathname);
+      let pathname = url.pathname;
+      if (BASE_PATH) {
+        if (pathname === BASE_PATH) {
+          res.writeHead(302, { Location: BASE_PATH + '/' });
+          return res.end();
+        }
+        if (!pathname.startsWith(BASE_PATH + '/')) {
+          throw new HttpError(404, '未挂载路径（BASE_PATH=' + BASE_PATH + '）');
+        }
+        pathname = pathname.slice(BASE_PATH.length) || '/';
+      }
+      if (pathname.startsWith('/api/')) {
+        const m = router.find(req.method, pathname);
         if (!m) throw new HttpError(404, '未知接口');
         const body = ['POST', 'PATCH', 'PUT'].includes(req.method) ? await readBody(req) : {};
         return send(res, m.status, m.handler({ params: m.params, query: url.searchParams, body }), cors);

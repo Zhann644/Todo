@@ -54,6 +54,7 @@ export function register(router) {
     }
     if (body.section !== undefined) fields.section = String(body.section).trim();
     if (body.note !== undefined) fields.note = String(body.note).trim();
+    if (body.noteSet !== undefined) fields.noteSet = String(body.noteSet).trim();
     if (!Object.keys(fields).length) throw new HttpError(400, '无可更新字段');
     const t = updateTask(page, seq, fields);
     return { ...t, line: toLine(t) };

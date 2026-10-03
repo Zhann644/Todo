@@ -1,9 +1,9 @@
 #!/usr/bin/env node
 // build.mjs — 打包三个单文件发行版到 dist/
-//   dist/todo-server : API server（模块合并为单文件，零依赖）
-//   dist/start.sh        : server 启停脚本（与 todo-server 一起拖入 .todo/runtime）
-//   dist/todo-web        : Web 静态服务器 + 内联页面（单文件，装任意处）
-//   dist/todo            : CLI（单文件，装任意处）
+//   dist/todo-server : API server（模块合并为单文件，CommonJS，零依赖）
+//   dist/start.sh    : server 启停脚本（与 todo-server 一起拖入 .todo/runtime）
+//   dist/todo-web    : Web 静态服务器 + 内联页面（单文件，装任意处）
+//   dist/todo        : CLI（单文件，装任意处）
 import { readFileSync, writeFileSync, mkdirSync, copyFileSync, statSync, chmodSync } from 'node:fs';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -14,29 +14,21 @@ const DIST = join(ROOT, 'dist');
 mkdirSync(DIST, { recursive: true });
 
 const defs = [];
-function defsPush(block) {
-  defs.push(block);
-}
+function defsPush(block) { defs.push(block); }
 
 // index 源码自带的 main 块需剥离（模板会追加统一入口，否则重复监听）
 function stripMain(f, body) {
-  if (f !== 'index') return body;
-  return body
-    .replace(/\nconst isMain =[\s\S]*$/, '')
-    .replace(/^const __dirname = .*$/m, '')
-    .replace(/^const ROOT = .*$/m, '');
+  return f === 'index' ? body.replace(/\nconst isMain =[\s\S]*$/, '\n') : body;
 }
 
 // ── 1) server 单文件：按依赖顺序合并模块，跨模块引用改写为命名空间 ──
 const ORDER = ['errors', 'router', 'store', 'pages', 'tasks', 'index'];
 const ns = (f) => `__ns_${f}`;
-const nodeImports = new Map(); // 'node:fs' -> Set(名称)
+const nodeImports = new Map();
 
 for (const f of ORDER) {
-  let src = readFileSync(join(SRC, f + '.js'), 'utf8');
+  let src = readFileSync(join(SRC, f + '.js'), 'utf8').replace(/\r\n/g, '\n');
   const renames = [];
-
-  // 相对导入 → 记录重写映射，从源码移除
   src = src.replace(/^import\s*\{([^}]+)\}\s*from\s*'\.\/(\w+)\.js';?\s*$/gm, (m, names, from) => {
     for (const part of names.split(',')) {
       const [orig, alias] = part.split(' as ').map((x) => x.trim());
@@ -44,20 +36,14 @@ for (const f of ORDER) {
     }
     return '';
   });
-
-  // node: 内置导入 → 提升到文件顶部
   src = src.replace(/^import\s*\{([^}]+)\}\s*from\s*'(node:\w+)';?\s*$/gm, (m, names, mod) => {
     if (!nodeImports.has(mod)) nodeImports.set(mod, new Set());
     for (const n of names.split(',')) nodeImports.get(mod).add(n.trim());
     return '';
   });
-
-  // 跨模块标识符重写：HttpError -> __ns_errors.HttpError
   for (const r of renames) {
     src = src.replace(new RegExp(`\\b${r.local}\\b`, 'g'), `${ns(r.from)}.${r.orig}`);
   }
-
-  // 去掉 export 前缀并收集导出名
   const exports = [];
   src = src.replace(/^export\s*\{([^}]*)\};?\s*$/gm, (m, names) => {
     for (const n of names.split(',')) exports.push(n.trim());
@@ -67,7 +53,6 @@ for (const f of ORDER) {
     exports.push(n);
     return `${kw} ${n}`;
   });
-
   defsPush(`// ── ${f}.js ──\nconst ${ns(f)} = (() => {\n${stripMain(f, src).trim()}\nreturn { ${exports.join(', ')} };\n})();`);
 }
 
@@ -77,8 +62,8 @@ const importLines = [...nodeImports.entries()]
   .join('\n');
 
 const serverOut = `#!/usr/bin/env node
-// todo-server.mjs — 单文件发行版（由 scripts/build.mjs 生成，勿手改）
-// 用法: PORT=7423 PAGES_DIR=./.todo/pages node todo-server.mjs
+// todo-server — 单文件发行版（由 scripts/build.mjs 生成，勿手改）
+// 用法: PORT=7423 PAGES_DIR=./.todo/pages node todo-server
 ${importLines}
 
 ${defs.join('\n\n')}
@@ -91,27 +76,29 @@ if (require.main === module) {
 }
 `;
 writeFileSync(join(DIST, 'todo-server'), serverOut);
+chmodSync(join(DIST, 'todo-server'), 0o755);
 
-// ── 2) server 启停脚本（仅 API；与 todo-server.mjs 一起拖入 .todo/runtime）──
-copyFileSync(join(ROOT, 'scripts/start.sh.tmpl'), join(DIST, 'start.sh'));
+// ── 2) server 启停脚本（通用：自动识别单文件/源码目录）──
+const startSh = readFileSync(join(ROOT, 'scripts/start.sh.tmpl'), 'utf8');
+writeFileSync(join(DIST, 'start.sh'), startSh);
 chmodSync(join(DIST, 'start.sh'), 0o755);
-chmodSync(join(DIST, 'todo'), 0o755);
-chmodSync(join(DIST, 'todo-web'), 0o755);;
 
 // ── 3) web 单文件：守护化模板 + 内联页面 ──
 let html = readFileSync(join(ROOT, 'todo-web/index.html'), 'utf8');
 const css = readFileSync(join(ROOT, 'todo-web/style.css'), 'utf8');
 const appjs = readFileSync(join(ROOT, 'todo-web/app.js'), 'utf8');
-html = html.replace('<link rel="stylesheet" href="style.css">', () => `<style>\n${css}\n</style>`);
-html = html.replace('<script src="config.js"></script>', () => `<script>window.TODO_API_BASE = '__API_BASE__';</script>`);
-html = html.replace('<script src="app.js"></script>', () => `<script>\n${appjs}\n</script>`);
+html = html.replace('<link rel="stylesheet" href="style.css">', () => '<style>' + '\n' + css + '\n' + '</style>');
+html = html.replace('<script src="config.js"></script>', () => '<script>window.TODO_API_BASE = \'__API_BASE__\';</script>');
+html = html.replace('<script src="app.js"></script>', () => '<script>' + appjs + '</script>');
 const webTemplate = readFileSync(join(ROOT, 'todo-web/web-dist-template.js'), 'utf8')
-  .replace(/^\/\/ web-dist-template\.js.*$/m, '// todo-web.mjs — 单文件发行版（由 scripts/build.mjs 生成，勿手改）');
+  .replace(/^\/\/ web-dist-template\.js.*$/m, '// todo-web — 单文件发行版（由 scripts/build.mjs 生成，勿手改）');
 const webOut = webTemplate.replace("'__HTML_JSON__'", () => JSON.stringify(html));
 writeFileSync(join(DIST, 'todo-web'), webOut);
+chmodSync(join(DIST, 'todo-web'), 0o755);
 
 // ── 4) CLI 复制 ──
 copyFileSync(join(ROOT, 'todo-cli/todo'), join(DIST, 'todo'));
+chmodSync(join(DIST, 'todo'), 0o755);
 
 for (const f of ['todo-server', 'todo-web', 'todo', 'start.sh']) {
   const kb = (statSync(join(DIST, f)).size / 1024).toFixed(1);

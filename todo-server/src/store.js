@@ -141,6 +141,7 @@ export function updateTask(page, seq, fields) {
   if (fields.desc !== undefined) t.desc = fields.desc;
   if (fields.section !== undefined) t.section = fields.section || null;
   if (fields.note !== undefined && fields.note) t.note = t.note ? `${t.note} —— ${fields.note}` : fields.note;
+  if (fields.noteSet !== undefined) t.note = fields.noteSet || null; // 替换/清除语义
   savePage(page);
   return { ...t, id: `${page.id}-${seq}`, page_id: page.id };
 }

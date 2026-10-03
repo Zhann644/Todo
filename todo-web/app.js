@@ -290,7 +290,7 @@ function toggleSectionDD(force) {
 }
 
 // ── 弹窗 ──
-function modal({ title, text = '', withInput = false, value = '', okLabel = '确定', danger = false }) {
+function modal({ title, text = '', withInput = false, value = '', okLabel = '确定', danger = false, allowEmpty = false }) {
   return new Promise((resolve) => {
     const d = $('#modal');
     $('#modal-title').textContent = title;
@@ -487,8 +487,10 @@ function bind() {
       if (ok) await act(api(`/tasks/${t.id}`, { method: 'DELETE' }));
     }
     if (btn.dataset.act === 'note') {
-      const note = await modal({ title: `备注 — #${t.seq}`, withInput: true, okLabel: '追加备注' });
-      if (note) await act(api(`/tasks/${t.id}`, { method: 'PATCH', body: { note } }));
+      const note = await modal({ title: `编辑备注 — #${t.seq}`, withInput: true, value: t.note || '', okLabel: '保存', allowEmpty: true });
+      if (note !== null && note !== (t.note || '')) {
+        await act(api(`/tasks/${t.id}`, { method: 'PATCH', body: { noteSet: note } }));
+      }
     }
     if (btn.dataset.act === 'sec') {
       const section = await modal({ title: `修改分区 — #${t.seq}`, withInput: true, value: t.section || '', okLabel: '保存' });
@@ -553,7 +555,10 @@ async function init() {
   if (hashPage) setPage(hashPage, { save: false });
   else if (savedPage) setPage(savedPage, { save: false });
   await poll();
-  setInterval(poll, 10000);
+  setInterval(poll, 5000);
+  // 多人协同及时性：切回标签页/获得焦点立即刷新
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) poll(); });
+  window.addEventListener('focus', poll);
 }
 
 init();
