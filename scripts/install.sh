@@ -37,7 +37,7 @@ set -eu
 cd "$(dirname "$0")"
 PORT="${PORT:-7423}"
 WEB_PORT="${WEB_PORT:-7424}"
-DATA_DIR="${DATA_DIR:-$PWD/data}"
+DATA_DIR="${DATA_DIR:-$PWD/../data}"  # 数据在 .todo/data（runtime 的上一级）
 mkdir -p "$DATA_DIR"
 
 stop() {
@@ -75,7 +75,7 @@ RUNNER
     echo "已部署到 $DEST"
     echo "  启动: $DEST/start.sh start"
     echo "  停止: $DEST/start.sh stop"
-    echo "  数据: $DEST/data/（SQLite，备份=复制）"
+    echo "  数据: ${DEST%/*}/data/（SQLite，备份=复制；升级只需重新部署 runtime）"
     echo "  提醒: 将 .todo/ 加入项目 .gitignore"
     ;;
 
