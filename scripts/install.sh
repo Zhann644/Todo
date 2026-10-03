@@ -6,7 +6,7 @@
 #   scripts/install.sh dist [目标目录]     部署 server 到项目（默认 ./.todo/runtime）：仅 todo-server + start.sh
 #   scripts/install.sh server [目标目录]   源码目录版部署（同上布局）
 #
-# 布局：server 程序在 <目标>/，数据在 <目标>/../data（即 .todo/runtime 与 .todo/data）
+# 布局：server 程序在 <目标>/，数据在 <目标>/../pages（即 .todo/runtime 与 .todo/data）
 # 客户端装任意处（如 ~/.local/share/todo/bin），用 TODO_API_BASE / TASKS_SERVER 连接 server
 set -eu
 
@@ -56,18 +56,18 @@ server)
 set -eu
 cd "\$(dirname "\$0")"
 PORT="\${PORT:-7423}"
-DATA_DIR="\${DATA_DIR:-\$PWD/../data}"
-mkdir -p "\$DATA_DIR"
+PAGES_DIR="\${PAGES_DIR:-\$PWD/../pages}"
+mkdir -p "\$PAGES_DIR"
 stop() {
-    [ -f "\$DATA_DIR/server.pid" ] && kill "\$(cat "\$DATA_DIR/server.pid")" 2>/dev/null || true
-    rm -f "\$DATA_DIR/server.pid"
+    [ -f "\$PAGES_DIR/server.pid" ] && kill "\$(cat "\$PAGES_DIR/server.pid")" 2>/dev/null || true
+    rm -f "\$PAGES_DIR/server.pid"
 }
 case "\${1:-start}" in
 start)
     stop; sleep 0.3
-    PORT="\$PORT" DATA_DIR="\$DATA_DIR" nohup node $SRV >>"\$DATA_DIR/server.log" 2>&1 &
-    echo \$! >"\$DATA_DIR/server.pid"
-    echo "todo-server API http://localhost:\$PORT（数据 \$DATA_DIR）"
+    PORT="\$PORT" PAGES_DIR="\$PAGES_DIR" nohup node $SRV >>"\$PAGES_DIR/server.log" 2>&1 &
+    echo \$! >"\$PAGES_DIR/server.pid"
+    echo "todo-server API http://localhost:\$PORT（数据 \$PAGES_DIR）"
     ;;
 stop)
     stop; echo "已停止"

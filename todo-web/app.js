@@ -238,7 +238,7 @@ function renderArchive() {
     ? archived.map((p) => `<div class="card archived-card">
         <div class="stat-head">
           <span class="stat-title">${esc(p.title)}</span>
-          <span class="stat-total">归档于 ${(p.archived_at || '').slice(0, 10)}</span>
+          <span class="stat-total">归档于 ${(p.archived || '').slice(0, 10)}</span>
         </div>
         <div class="progress big">${segBarHTML(p.stats.counts, p.stats.total)}</div>
         <div class="progress-legend">${legendHTML(p.stats.counts)}</div>
@@ -463,7 +463,7 @@ function bind() {
   list.addEventListener('click', async (e) => {
     const btn = e.target.closest('[data-act]');
     if (!btn) return;
-    const id = Number(btn.closest('.task').dataset.id);
+    const id = btn.closest('.task').dataset.id;
     const t = state.tasks.find((x) => x.id === id);
     if (!t) return;
     if (btn.dataset.act === 'menu') return openStatusMenu(t, btn);
@@ -482,7 +482,7 @@ function bind() {
   list.addEventListener('dblclick', (e) => {
     const el = e.target.closest('.desc');
     if (!el || isReadOnly()) return;
-    const id = Number(el.closest('.task').dataset.id);
+    const id = el.closest('.task').dataset.id;
     const t = state.tasks.find((x) => x.id === id);
     if (t) inlineEditDesc(el, t);
   });

@@ -106,14 +106,16 @@ async function resolveTask(n) {
 
 // 列表渲染：按分区分组（保持首次出现顺序），分区作 ## 标题行
 function renderTasks(tasks) {
-  let lastSection;
-  const out = [];
+  const groups = new Map();
   for (const t of tasks) {
-    if (t.section !== lastSection) {
-      out.push(t.section ? `## ${t.section}` : '##（未分区）');
-      lastSection = t.section;
-    }
-    out.push(t.line);
+    const k = t.section || '';
+    if (!groups.has(k)) groups.set(k, []);
+    groups.get(k).push(t);
+  }
+  const out = [];
+  for (const [k, items] of groups) {
+    out.push(k ? `## ${k}` : '##（未分区）');
+    for (const t of items) out.push(t.line);
   }
   return out.join('\n');
 }
@@ -284,6 +286,22 @@ if (!cmd || cmd === 'help' || cmd === '-h' || cmd === '--help') {
         const t = await resolveTask(Number(rest[0]));
         await api('DELETE', `/api/tasks/${t.id}`);
         return console.log(`已删除 #${t.seq} ${t.desc}`);
+      }
+
+      case 'sections': {
+        const pid = await currentPage();
+        const tasks = await api('GET', `/api/pages/${pid}/tasks?filter=all`);
+        const groups = new Map();
+        for (const t of tasks) {
+          const k = t.section || '';
+          if (!groups.has(k)) groups.set(k, { total: 0, open: 0 });
+          const g = groups.get(k);
+          g.total++;
+          if (['🚧', '🔲', '❓'].includes(t.status)) g.open++;
+        }
+        if (!groups.size) return console.log('（无任务）');
+        for (const [k, g] of groups) console.log(`${k || "（未分区）"}  总 ${g.total}，待办 ${g.open}`);
+        return;
       }
 
       // ── 跨页 ──

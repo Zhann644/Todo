@@ -5,4 +5,5 @@ data/
 *.db-wal
 dist/
 node_modules/
-.todo/
+.todo/runtime/
+.todo/data/

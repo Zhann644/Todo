@@ -1,125 +1,70 @@
+// tasks.js — 任务路由（存储：store.js 行格式文件；任务 id = 「页id-seq」）
 import { HttpError } from './errors.js';
-import { getPageRow, assertOpen } from './pages.js';
+import { STATUSES, OPEN, toLine, shapeTask, getPage, assertOpen, createTask, updateTask, deleteTask } from './store.js';
 
-export const STATUSES = ['✅', '🚧', '🔲', '❓', '❌'];
-export const OPEN_STATUSES = ['🚧', '🔲', '❓'];
-const now = () => new Date().toISOString();
-
-export function toLine(r) {
-  return `#${r.seq} ${r.status} ${r.desc}${r.note ? ` —— ${r.note}` : ''}`;
+function parseTaskId(id) {
+  const m = String(id).match(/^(\d+)-(\d+)$/);
+  if (!m) throw new HttpError(404, `任务 '${id}' 不存在`);
+  return { pageId: Number(m[1]), seq: Number(m[2]) };
 }
 
-function shapeTask(r) {
-  const { page_status, page_title, ...t } = r;
-  return { ...t, line: toLine(t) };
-}
-
-const shapeRow = (r) => ({ ...r, line: toLine(r) });
-
-function getTaskRow(db, id) {
-  const row = db
-    .prepare(
-      `SELECT t.*, p.status AS page_status, p.title AS page_title
-       FROM tasks t JOIN pages p ON p.id = t.page_id WHERE t.id = ?`,
-    )
-    .get(id);
-  if (!row) throw new HttpError(404, `任务 #${id} 不存在`);
-  return row;
-}
-
-export function register(router, db) {
-  // 页内任务列表（默认 open 切片，输出带可直接打印的 line 字段）
+export function register(router) {
   router.add('GET', '/api/pages/:id/tasks', ({ params, query }) => {
-    const page = getPageRow(db, params.id);
-    let where = 'page_id = ?';
-    const args = [page.id];
+    const page = getPage(Number(params.id));
+    let tasks = [...page.tasks].sort((a, b) => a.seq - b.seq);
     const f = query.get('filter') || 'open';
-    if (f === 'open') {
-      where += ` AND status IN (${OPEN_STATUSES.map(() => '?').join(',')})`;
-      args.push(...OPEN_STATUSES);
-    } else if (f !== 'all') {
-      if (!STATUSES.includes(f))
-        throw new HttpError(400, `非法过滤器 '${f}'（open|all|${STATUSES.join('')}）`);
-      where += ' AND status = ?';
-      args.push(f);
+    if (f === 'open') tasks = tasks.filter((t) => OPEN.includes(t.status));
+    else if (f !== 'all') {
+      if (!STATUSES.includes(f)) throw new HttpError(400, `非法过滤器 '${f}'（open|all|${STATUSES.join('')}）`);
+      tasks = tasks.filter((t) => t.status === f);
     }
-    return db
-      .prepare(`SELECT * FROM tasks WHERE ${where} ORDER BY seq`)
-      .all(...args)
-      .map(shapeRow);
+    return tasks.map((t) => ({ ...t, id: `${page.id}-${t.seq}`, page_id: page.id, line: toLine(t) }));
   });
 
-  // 单任务
-  router.add('GET', '/api/tasks/:id', ({ params }) => shapeTask(getTaskRow(db, params.id)));
+  router.add('GET', '/api/tasks/:id', ({ params }) => {
+    const { pageId, seq } = parseTaskId(params.id);
+    const t = getPage(pageId).tasks.find((t) => t.seq === seq);
+    if (!t) throw new HttpError(404, `任务 '${params.id}' 不存在`);
+    return { ...t, id: `${pageId}-${seq}`, page_id: pageId, line: toLine(t) };
+  });
 
-  // 新增任务
-  router.add(
-    'POST',
-    '/api/pages/:id/tasks',
-    ({ params, body }) => {
-      const page = getPageRow(db, params.id);
-      assertOpen(page);
-      const desc = String(body.desc ?? '').trim();
-      if (!desc) throw new HttpError(400, 'desc 不能为空');
-      const section = String(body.section ?? '').trim() || null;
-      const seq =
-        db
-          .prepare('SELECT COALESCE(MAX(seq), 0) + 1 AS next FROM tasks WHERE page_id = ?')
-          .get(page.id).next;
-      const ts = now();
-      const r = db
-        .prepare(
-          `INSERT INTO tasks (page_id, seq, status, section, desc, created_at, updated_at)
-           VALUES (?, ?, '🔲', ?, ?, ?, ?)`,
-        )
-        .run(page.id, seq, section, desc, ts, ts);
-      return shapeTask(getTaskRow(db, r.lastInsertRowid));
-    },
-    201,
-  );
+  router.add('POST', '/api/pages/:id/tasks', ({ params, body }, ctx) => {
+    const page = getPage(Number(params.id));
+    assertOpen(page);
+    const desc = String(body.desc ?? '').trim();
+    if (!desc) throw new HttpError(400, 'desc 不能为空');
+    const section = String(body.section ?? '').trim() || null;
+    const t = createTask(page, { desc, section });
+    return { ...t, line: toLine(t) };
+  }, 201);
 
-  // 通用更新：status / desc / section / note（note 追加式）
   router.add('PATCH', '/api/tasks/:id', ({ params, body }) => {
-    const row = getTaskRow(db, params.id);
-    assertOpen({ status: row.page_status });
-    const set = [];
-    const args = [];
+    const { pageId, seq } = parseTaskId(params.id);
+    const page = getPage(pageId);
+    assertOpen(page);
+    const fields = {};
     if (body.status !== undefined) {
-      if (!STATUSES.includes(body.status))
-        throw new HttpError(400, `非法状态 '${body.status}'（${STATUSES.join('')}）`);
-      set.push('status = ?');
-      args.push(body.status);
+      if (!STATUSES.includes(body.status)) throw new HttpError(400, `非法状态 '${body.status}'（${STATUSES.join('')}）`);
+      fields.status = body.status;
     }
     if (body.desc !== undefined) {
       const d = String(body.desc).trim();
       if (!d) throw new HttpError(400, 'desc 不能为空');
-      set.push('desc = ?');
-      args.push(d);
+      fields.desc = d;
     }
-    if (body.section !== undefined) {
-      const s = String(body.section).trim();
-      set.push('section = ?');
-      args.push(s || null);
-    }
-    if (body.note !== undefined) {
-      const n = String(body.note).trim();
-      if (n) {
-        set.push('note = ?');
-        args.push(row.note ? `${row.note} —— ${n}` : n);
-      }
-    }
-    if (!set.length) throw new HttpError(400, '无可更新字段');
-    set.push('updated_at = ?');
-    args.push(now(), row.id);
-    db.prepare(`UPDATE tasks SET ${set.join(', ')} WHERE id = ?`).run(...args);
-    return shapeTask(getTaskRow(db, row.id));
+    if (body.section !== undefined) fields.section = String(body.section).trim();
+    if (body.note !== undefined) fields.note = String(body.note).trim();
+    if (!Object.keys(fields).length) throw new HttpError(400, '无可更新字段');
+    const t = updateTask(page, seq, fields);
+    return { ...t, line: toLine(t) };
   });
 
-  // 删除单任务
   router.add('DELETE', '/api/tasks/:id', ({ params }) => {
-    const row = getTaskRow(db, params.id);
-    assertOpen({ status: row.page_status });
-    db.prepare('DELETE FROM tasks WHERE id = ?').run(row.id);
-    return { ok: true, id: row.id };
+    const { pageId, seq } = parseTaskId(params.id);
+    const page = getPage(pageId);
+    assertOpen(page);
+    const t = page.tasks.find((t) => t.seq === seq);
+    deleteTask(page, seq);
+    return { ok: true, id: `${pageId}-${seq}`, desc: t?.desc };
   });
 }

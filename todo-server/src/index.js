@@ -1,26 +1,20 @@
+// index.js — 入口：纯 API（无静态托管）；存储为 .todo/pages/ 行格式文件
 import { createServer } from 'node:http';
-import { join, dirname } from 'node:path';
-import { fileURLToPath, pathToFileURL } from 'node:url';
-import { openDb } from './db.js';
+import { pathToFileURL } from 'node:url';
 import { Router } from './router.js';
-import { register as registerPages, statsFor } from './pages.js';
-import { register as registerTasks, toLine, STATUSES, OPEN_STATUSES } from './tasks.js';
+import { register as registerPages } from './pages.js';
+import { register as registerTasks } from './tasks.js';
+import { allPages, toLine, OPEN, statsFor } from './store.js';
 import { HttpError } from './errors.js';
 
-const __dirname = dirname(fileURLToPath(import.meta.url));
-const ROOT = join(__dirname, '..');
 
-const now = () => new Date().toISOString();
-
-// CORS：web 与 API 分机部署时必须。
-// CORS_ORIGIN='*'（默认）或逗号分隔的来源白名单，如 'http://a:7424,http://b'
+// CORS：web 与 API 分机部署时必须
 const CORS_ORIGINS = (process.env.CORS_ORIGIN || '*').split(',').map((s) => s.trim());
 const CORS_BASE = {
   'Access-Control-Allow-Methods': 'GET, POST, PATCH, DELETE, OPTIONS',
   'Access-Control-Allow-Headers': 'Content-Type',
   'Access-Control-Max-Age': '86400',
 };
-
 function corsHeaders(req) {
   const origin = req.headers.origin;
   const allow = CORS_ORIGINS.includes('*')
@@ -67,83 +61,49 @@ function readBody(req) {
   });
 }
 
-// 跨页查询：所有 open 页的待办切片（Agent 会话恢复入口）
-function openSlice(db) {
-  return db
-    .prepare("SELECT * FROM pages WHERE status = 'open' ORDER BY id")
-    .all()
-    .map((p) => ({
-      page: { id: p.id, title: p.title },
-      tasks: db
-        .prepare(
-          `SELECT * FROM tasks WHERE page_id = ? AND status IN (${OPEN_STATUSES.map(() => '?').join(',')}) ORDER BY seq`,
-        )
-        .all(p.id, ...OPEN_STATUSES)
-        .map((r) => ({ ...r, line: toLine(r) })),
-    }));
-}
-
-// 全局统计：每页各状态计数
-function globalStats(db, includeArchived) {
-  const where = includeArchived ? '' : "WHERE status = 'open'";
-  return db
-    .prepare(`SELECT * FROM pages ${where} ORDER BY id`)
-    .all()
-    .map((p) => ({
-      page: { id: p.id, title: p.title, status: p.status },
-      ...statsFor(db, p.id),
-    }));
-}
-
-// 关键词搜索（跨 open 页）
-function search(db, q) {
-  const like = '%' + q.replace(/[\\%_]/g, (m) => '\\' + m) + '%';
-  return db
-    .prepare(
-      `SELECT t.*, p.title AS page_title FROM tasks t
-       JOIN pages p ON p.id = t.page_id
-       WHERE p.status = 'open' AND t.desc LIKE ? ESCAPE '\\'
-       ORDER BY t.page_id, t.seq`,
-    )
-    .all(like)
-    .map((r) => ({
-      page_id: r.page_id,
-      page_title: r.page_title,
-      id: r.id,
-      seq: r.seq,
-      status: r.status,
-      desc: r.desc,
-      note: r.note,
-      line: `#${r.seq} ${r.status} ${r.desc}${r.note ? ` —— ${r.note}` : ''}`,
-    }));
-}
-
-export function createApp({ dataDir } = {}) {
-  const db = openDb(dataDir);
+export function createApp() {
   const router = new Router();
-  registerPages(router, db);
-  registerTasks(router, db);
+  registerPages(router);
+  registerTasks(router);
 
+  // Agent 会话恢复：所有 open 页的待办切片（section=关键词过滤）
   router.add('GET', '/api/open', ({ query }) => {
     const section = (query.get('section') || '').trim().toLowerCase();
-    const groups = openSlice(db);
+    const groups = allPages()
+      .filter((p) => p.status === 'open')
+      .map((p) => ({
+        page: { id: p.id, title: p.title },
+        tasks: p.tasks
+          .filter((t) => OPEN.includes(t.status))
+          .sort((a, b) => a.seq - b.seq)
+          .map((t) => ({ ...t, id: `${p.id}-${t.seq}`, page_id: p.id, line: toLine(t) })),
+      }));
     if (!section) return groups;
     return groups
-      .map((g) => ({
-        ...g,
-        tasks: g.tasks.filter((t) => t.toLowerCase().includes(section)),
-      }))
+      .map((g) => ({ ...g, tasks: g.tasks.filter((t) => t.line.toLowerCase().includes(section)) }))
       .filter((g) => g.tasks.length > 0);
   });
 
   router.add('GET', '/api/stats', ({ query }) =>
-    globalStats(db, query.get('include') === 'archived'),
+    allPages()
+      .filter((p) => query.get('include') === 'archived' || p.status === 'open')
+      .map((p) => ({ page: { id: p.id, title: p.title, status: p.status }, ...statsFor(p.tasks) })),
   );
 
   router.add('GET', '/api/search', ({ query }) => {
     const q = (query.get('q') || '').trim();
     if (!q) throw new HttpError(400, '缺少 q 参数');
-    return search(db, q);
+    const like = q.toLowerCase();
+    const out = [];
+    for (const p of allPages()) {
+      if (p.status !== 'open') continue;
+      for (const t of p.tasks) {
+        if (t.desc.toLowerCase().includes(like)) {
+          out.push({ page_id: p.id, page_title: p.title, id: `${p.id}-${t.seq}`, seq: t.seq, status: t.status, desc: t.desc, note: t.note, line: toLine(t) });
+        }
+      }
+    }
+    return out;
   });
 
   const server = createServer(async (req, res) => {
@@ -157,14 +117,12 @@ export function createApp({ dataDir } = {}) {
       if (url.pathname.startsWith('/api/')) {
         const m = router.find(req.method, url.pathname);
         if (!m) throw new HttpError(404, '未知接口');
-        const body = ['POST', 'PATCH', 'PUT'].includes(req.method)
-          ? await readBody(req)
-          : {};
-        return send(res, m.status, m.handler({ db, params: m.params, query: url.searchParams, body }), cors);
+        const body = ['POST', 'PATCH', 'PUT'].includes(req.method) ? await readBody(req) : {};
+        return send(res, m.status, m.handler({ params: m.params, query: url.searchParams, body }), cors);
       }
-      // 纯 API 服务：Web 界面由 todo-web/serve.js 单独托管
+      // 纯 API 服务：Web 界面由 todo-web 单独托管
       return send(res, 404, {
-        error: '这是 API 服务（无 Web 界面）。Web 入口见 todo-web/serve.js 端口（默认 7424）',
+        error: '这是 API 服务（无 Web 界面）。Web 入口见 todo-web（默认 7424）',
       });
     } catch (err) {
       const cors = corsHeaders(req);
@@ -174,29 +132,10 @@ export function createApp({ dataDir } = {}) {
     }
   });
 
-  server.on('close', () => db.close());
   return server;
 }
 
-function serveStatic(res, staticDir, pathname) {
-  const rel = pathname === '/' ? 'index.html' : decodeURIComponent(pathname.slice(1));
-  let file = join(staticDir, rel);
-  if (!file.startsWith(staticDir)) return send(res, 403, { error: '禁止访问' });
-  if (!existsSync(file) || statSync(file).isDirectory()) {
-    // 无扩展名路径回退到 index.html（前端路由友好）
-    if (!extname(rel)) file = join(staticDir, 'index.html');
-    if (!existsSync(file)) return send(res, 404, { error: '未找到资源' });
-  }
-  const body = readFileSync(file);
-  res.writeHead(200, {
-    'Content-Type': MIME[extname(file)] || 'application/octet-stream',
-    'Content-Length': body.length,
-  });
-  res.end(body);
-}
-
-const isMain =
-  process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).toString();
+const isMain = process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href;
 if (isMain) {
   const port = Number(process.env.PORT) || 7423;
   createApp().listen(port, () => {
