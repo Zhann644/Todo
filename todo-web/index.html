@@ -9,39 +9,63 @@
 <body>
 <aside id="sidebar">
   <div class="app-title">To-Do 工作台</div>
-  <button id="btn-new-page" class="btn btn-accent btn-block">＋ 新建页</button>
-  <div class="nav-label">打开的页</div>
-  <nav id="page-list" class="page-list"></nav>
-  <div class="nav-label" id="archive-label" style="display:none">归档（封存只读）</div>
-  <nav id="archive-list" class="page-list"></nav>
+  <button id="btn-new-page" class="btn btn-accent btn-block"><span class="ic" data-icon="plus"></span>新建页</button>
+
+  <nav class="side-nav" id="side-nav">
+    <button class="side-link active" data-view="board"><span class="ic" data-icon="board"></span>看板</button>
+    <button class="side-link" data-view="stats"><span class="ic" data-icon="stats"></span>统计</button>
+    <button class="side-link" data-view="archive"><span class="ic" data-icon="archive"></span>归档</button>
+  </nav>
+
+  <div id="board-nav">
+    <div class="nav-label">打开的页</div>
+    <nav id="page-list" class="page-list"></nav>
+  </div>
+
   <div id="conn" class="conn">连接中…</div>
 </aside>
 
 <main id="main">
   <div id="toast" class="toast"></div>
 
-  <header id="page-header" class="hidden">
-    <div class="page-title-row">
-      <h1 id="page-title" title="双击重命名"></h1>
-      <span id="page-badge" class="badge"></span>
-      <div class="spacer"></div>
-      <button id="btn-archive-page" class="btn">归档此页</button>
-    </div>
-    <div class="progress-row">
-      <div class="progress" id="page-progress"></div>
-      <div class="progress-legend" id="progress-legend"></div>
-    </div>
-    <nav class="tabs" id="filter-tabs"></nav>
-  </header>
+  <!-- 看板视图 -->
+  <section id="view-board" class="view">
+    <header id="page-header" class="hidden">
+      <div class="page-title-row">
+        <h1 id="page-title" title="双击重命名"></h1>
+        <span id="page-badge" class="badge"></span>
+        <div class="spacer"></div>
+        <button id="btn-archive-page" class="btn">归档此页</button>
+      </div>
+      <div class="progress-row">
+        <div class="progress" id="page-progress"></div>
+        <div class="progress-legend" id="progress-legend"></div>
+      </div>
+      <nav class="tabs" id="filter-tabs"></nav>
+    </header>
+    <section id="task-list"></section>
+    <footer id="add-bar" class="add-bar">
+      <div class="dropdown" id="section-dd">
+        <input id="input-section" class="input" placeholder="分区（可选）" autocomplete="off">
+        <button id="section-dd-toggle" class="dd-toggle" title="选择分区"><span class="ic" data-icon="chevron"></span></button>
+        <div class="dd-panel" id="section-dd-panel"></div>
+      </div>
+      <input id="input-desc" class="input grow" placeholder="输入任务描述，回车立卡">
+      <button id="btn-add" class="btn btn-accent">添加</button>
+    </footer>
+  </section>
 
-  <section id="task-list"></section>
+  <!-- 统计视图 -->
+  <section id="view-stats" class="view hidden">
+    <header class="view-header"><h1>统计</h1></header>
+    <div id="stats-list" class="card-list"></div>
+  </section>
 
-  <footer id="add-bar" class="add-bar">
-    <input id="input-section" class="input" list="section-options" placeholder="分区（可选）">
-    <datalist id="section-options"></datalist>
-    <input id="input-desc" class="input grow" placeholder="输入任务描述，回车立卡">
-    <button id="btn-add" class="btn btn-accent">添加</button>
-  </footer>
+  <!-- 归档视图 -->
+  <section id="view-archive" class="view hidden">
+    <header class="view-header"><h1>归档</h1><span class="view-sub">封存的页，只读</span></header>
+    <div id="archive-cards" class="card-list"></div>
+  </section>
 </main>
 
 <dialog id="modal">
@@ -56,6 +80,7 @@
   </form>
 </dialog>
 
+<script src="config.js"></script>
 <script src="app.js"></script>
 </body>
 </html>

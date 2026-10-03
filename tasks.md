@@ -42,5 +42,6 @@
 #25 ❌ CLI 本地模式——取消：不要本地模式（违背人机协同初衷），server 永远在，客户端纯连接
 #26 🔲 server 库化补丁：BASE_PATH 子路径挂载（/api/* 与静态资源支持前缀），文档化各框架接入胶水
 #27 🔲 tasks.md 行格式导入/导出（task export > tasks.md / task import，v2 格式作为跨工具数据货币）
-#28 🔲 server 单文件可执行：make-dist 将 server+web 内联为单个 todo.mjs（拖入项目 .todo/runtime，node 运行即起）
-#29 🔲 安装脚本：server 单文件放项目 .todo/runtime；CLI 放 ~/.local/share/todo/bin 并软链 ~/.local/bin（TASKS_SERVER 连接）
+#28 ✅ 独立简单 web 静态服务器 todo-web/serve.js（web 与 API 分机部署；弃用"内联单文件"方案）
+#29 🔲 安装脚本：server 放项目 .todo/runtime；CLI 放 ~/.local/share/todo/bin 并软链 ~/.local/bin（TASKS_SERVER 连接）；web 文件放任意静态机
+#30 ✅ server CORS 支持：CORS_ORIGIN 环境变量（'*' 或来源白名单）+ OPTIONS 预检；web 端 config.js 配置 API 绝对地址

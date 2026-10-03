@@ -1,14 +1,32 @@
 'use strict';
 // app.js — ToDo 工作台前端（零依赖 vanilla JS，对接 /api）
+// API 地址来自 config.js（分机部署时指向 server 绝对地址）
 
 const $ = (s, el = document) => el.querySelector(s);
+const $$ = (s, el = document) => [...el.querySelectorAll(s)];
+const API_BASE = (window.TODO_API_BASE || '').replace(/\/$/, '');
 
+// ── SVG 图标（不用 emoji）──
+const I = (d) => `<svg viewBox="0 0 16 16" width="13" height="13" aria-hidden="true">${d}</svg>`;
+const ICONS = {
+  plus:   I('<path d="M8 2.5v11M2.5 8h11" stroke="currentColor" stroke-width="1.6" fill="none"/>'),
+  check:  I('<path d="M3.5 8.5l3 3L12.5 5" fill="none" stroke="currentColor" stroke-width="2"/>'),
+  half:   I('<circle cx="8" cy="8" r="5.5" fill="none" stroke="currentColor" stroke-width="1.5"/><path d="M8 2.5a5.5 5.5 0 010 11z" fill="currentColor"/>'),
+  square: I('<rect x="3.5" y="3.5" width="9" height="9" fill="none" stroke="currentColor" stroke-width="1.5"/>'),
+  ask:    I('<text x="8" y="12" text-anchor="middle" font-size="12" font-weight="600" fill="currentColor">?</text>'),
+  x:      I('<path d="M4.5 4.5l7 7M11.5 4.5l-7 7" stroke="currentColor" stroke-width="1.8" fill="none"/>'),
+  chev:   I('<path d="M3.5 6l4.5 4.5L12.5 6" fill="none" stroke="currentColor" stroke-width="1.6"/>'),
+  eye:    I('<path d="M1.5 8s2.4-4 6.5-4 6.5 4 6.5 4-2.4 4-6.5 4S1.5 8 1.5 8z" fill="none" stroke="currentColor" stroke-width="1.3"/><circle cx="8" cy="8" r="1.8" fill="currentColor"/>'),
+  board:  I('<rect x="2.5" y="2.5" width="11" height="11" fill="none" stroke="currentColor" stroke-width="1.4"/><path d="M6 2.5v11" stroke="currentColor" stroke-width="1.4"/>'),
+  stats:  I('<path d="M3 13V7M8 13V3M13 13v-4" stroke="currentColor" stroke-width="1.8" fill="none"/>'),
+  arch:   I('<path d="M2.5 5.5h11v2h-11zM3.5 7.5v6h9v-6M6.5 10h3" fill="none" stroke="currentColor" stroke-width="1.4"/>'),
+};
 const STATUS = {
-  '✅': { label: '已完成', cls: 'done' },
-  '🚧': { label: '进行中', cls: 'doing' },
-  '🔲': { label: '待办', cls: 'todo' },
-  '❓': { label: '待澄清', cls: 'ask' },
-  '❌': { label: '已取消', cls: 'cancel' },
+  '✅': { label: '已完成', cls: 'done', icon: ICONS.check },
+  '🚧': { label: '进行中', cls: 'doing', icon: ICONS.half },
+  '🔲': { label: '待办', cls: 'todo', icon: ICONS.square },
+  '❓': { label: '待澄清', cls: 'ask', icon: ICONS.ask },
+  '❌': { label: '已取消', cls: 'cancel', icon: ICONS.x },
 };
 const TABS = [
   { key: 'all', label: '全部' },
@@ -16,17 +34,24 @@ const TABS = [
 ];
 
 const state = {
+  view: localStorage.getItem('todo.view') || 'board',
   pages: [],
   pageId: null,
   tasks: [],
   filter: localStorage.getItem('todo.filter') || 'all',
 };
+// 变更检测：数据没变就不重渲染（避免轮询重放动画）
+let pagesKey = '';
+let tasksKey = '';
 
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (m) =>
   ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[m]));
 
+const currentPage = () => state.pages.find((p) => p.id === state.pageId);
+const isReadOnly = () => currentPage()?.status === 'archived';
+
 async function api(path, opts = {}) {
-  const res = await fetch('/api' + path, {
+  const res = await fetch(API_BASE + '/api' + path, {
     method: opts.method || 'GET',
     headers: opts.body ? { 'Content-Type': 'application/json' } : {},
     body: opts.body ? JSON.stringify(opts.body) : undefined,
@@ -36,31 +61,37 @@ async function api(path, opts = {}) {
   return data;
 }
 
-const currentPage = () => state.pages.find((p) => p.id === state.pageId);
-const isReadOnly = () => currentPage()?.status === 'archived';
-
 async function refresh() {
   await loadPages();
   await loadTasks();
 }
 
-// ── 数据加载 ──
+// ── 数据加载（带变更检测）──
 async function loadPages() {
-  state.pages = await api('/pages?include=archived');
-  if (!state.pages.find((p) => p.id === state.pageId)) {
-    const first = state.pages.find((p) => p.status === 'open') || state.pages[0];
-    setPage(first ? first.id : null, { save: false });
+  const pages = await api('/pages?include=archived');
+  const key = JSON.stringify(pages);
+  if (key === pagesKey) return;
+  pagesKey = key;
+  state.pages = pages;
+  if (!pages.find((p) => p.id === state.pageId)) {
+    const first = pages.find((p) => p.status === 'open') || pages[0];
+    if ((first?.id ?? null) !== state.pageId) setPage(first ? first.id : null, { save: false });
   }
   renderSidebar();
+  renderHeader();
+  if (state.view === 'stats') renderStats();
+  if (state.view === 'archive') renderArchive();
 }
 
 async function loadTasks() {
-  state.tasks = state.pageId
-    ? await api(`/pages/${state.pageId}/tasks?filter=all`)
-    : [];
+  const tasks = state.pageId ? await api(`/pages/${state.pageId}/tasks?filter=all`) : [];
+  const key = JSON.stringify(tasks);
+  if (key === tasksKey) return;
+  tasksKey = key;
+  state.tasks = tasks;
   renderHeader();
   renderTabs();
-  renderTasks();
+  if (state.view === 'board') renderTasks();
 }
 
 function setPage(id, { save = true } = {}) {
@@ -71,13 +102,27 @@ function setPage(id, { save = true } = {}) {
   }
 }
 
+// ── 视图切换 ──
+function setView(v) {
+  state.view = v;
+  localStorage.setItem('todo.view', v);
+  $$('.side-link').forEach((b) => b.classList.toggle('active', b.dataset.view === v));
+  $('#view-board').classList.toggle('hidden', v !== 'board');
+  $('#view-stats').classList.toggle('hidden', v !== 'stats');
+  $('#view-archive').classList.toggle('hidden', v !== 'archive');
+  $('#board-nav').style.display = v === 'board' ? '' : 'none';
+  history.replaceState(null, '', v === 'board' ? (state.pageId ? `#p${state.pageId}` : '#') : `#${v}`);
+  if (v === 'board') { renderHeader(); renderTabs(); renderTasks(); }
+  if (v === 'stats') renderStats();
+  if (v === 'archive') renderArchive();
+}
+
 // ── 侧栏 ──
 function pageItemHTML(p) {
   const active = p.id === state.pageId ? ' active' : '';
-  const archived = p.status === 'archived' ? ' archived' : '';
   const pct = p.stats.total ? Math.round((p.stats.counts['✅'] / p.stats.total) * 100) : 0;
-  return `<div class="page-item${active}${archived}" data-id="${p.id}">
-    <div class="pi-title"><span class="t">${esc(p.title)}</span>${archived ? '<span class="badge">封存</span>' : ''}</div>
+  return `<div class="page-item${active}" data-id="${p.id}">
+    <div class="pi-title"><span class="t">${esc(p.title)}</span></div>
     <div class="mini"><div class="mini-fill" style="width:${pct}%"></div></div>
     <div class="pi-meta">总 ${p.stats.total} · 待办 ${p.stats.open}</div>
   </div>`;
@@ -85,13 +130,24 @@ function pageItemHTML(p) {
 
 function renderSidebar() {
   const open = state.pages.filter((p) => p.status === 'open');
-  const archived = state.pages.filter((p) => p.status === 'archived');
-  $('#page-list').innerHTML = open.map(pageItemHTML).join('') || '<div class="pi-meta" style="padding:4px 9px">（无页）</div>';
-  $('#archive-list').innerHTML = archived.map(pageItemHTML).join('');
-  $('#archive-label').style.display = archived.length ? '' : 'none';
+  $('#page-list').innerHTML =
+    open.map(pageItemHTML).join('') || '<div class="pi-meta" style="padding:4px 9px">（无页）</div>';
 }
 
 // ── 页头 ──
+function segBarHTML(counts, total) {
+  return total
+    ? Object.keys(STATUS).map((st) => counts[st]
+        ? `<div class="seg ${STATUS[st].cls}" style="width:${(counts[st] / total) * 100}%" title="${STATUS[st].label} ${counts[st]}"></div>`
+        : '').join('')
+    : '';
+}
+function legendHTML(counts) {
+  return Object.entries(STATUS)
+    .map(([st, m]) => `<span class="legend-item"><i class="dot ${m.cls}"></i>${m.label} ${counts[st] || 0}</span>`)
+    .join('');
+}
+
 function renderHeader() {
   const p = currentPage();
   if (!p) { $('#page-header').classList.add('hidden'); return; }
@@ -102,16 +158,8 @@ function renderHeader() {
   $('#page-badge').className = 'badge ' + (archived ? 'badge-archived' : 'badge-open');
   $('#btn-archive-page').style.display = archived ? 'none' : '';
   $('#add-bar').style.display = archived ? 'none' : '';
-  const c = p.stats.counts;
-  const total = p.stats.total;
-  $('#page-progress').innerHTML = total
-    ? Object.keys(STATUS).map((st) => c[st]
-        ? `<div class="seg ${STATUS[st].cls}" style="width:${(c[st] / total) * 100}%" title="${STATUS[st].label} ${c[st]}"></div>`
-        : '').join('')
-    : '';
-  $('#progress-legend').innerHTML = Object.entries(STATUS)
-    .map(([st, m]) => `<span class="legend-item"><i class="dot ${m.cls}"></i>${m.label} ${c[st] || 0}</span>`)
-    .join('');
+  $('#page-progress').innerHTML = segBarHTML(p.stats.counts, p.stats.total);
+  $('#progress-legend').innerHTML = legendHTML(p.stats.counts);
 }
 
 function renderTabs() {
@@ -122,20 +170,20 @@ function renderTabs() {
   ).join('');
 }
 
-// ── 任务列表 ──
+// ── 看板 ──
 function taskHTML(t) {
   const st = STATUS[t.status];
   const ro = isReadOnly();
   return `<div class="task ${st.cls}" data-id="${t.id}">
-    <button class="status-chip ${st.cls}" data-act="menu" title="更改状态">${t.status}</button>
+    <button class="status-chip ${st.cls}" data-act="menu" title="${st.label}，点击更改">${st.icon}</button>
     <div class="task-body">
       <div class="desc" title="双击编辑">${esc(t.desc)}</div>
-      ${t.note ? `<div class="note">—— ${esc(t.note)}</div>` : ''}
+      ${t.note ? `<div class="note"><span class="note-tag">备注</span>${esc(t.note)}</div>` : ''}
       <div class="meta">#${t.seq}${t.section ? ' · ' + esc(t.section) : ''}</div>
     </div>
     ${ro ? '' : `<div class="task-actions">
       <button class="btn mini-btn" data-act="note">备注</button>
-      <button class="btn mini-btn" data-act="rm">✕</button>
+      <button class="btn mini-btn icon-btn" data-act="rm" title="删除">${ICONS.x}</button>
     </div>`}
   </div>`;
 }
@@ -147,12 +195,8 @@ function renderTasks() {
     return;
   }
   const filtered = state.filter === 'all' ? state.tasks : state.tasks.filter((t) => t.status === state.filter);
-  if (!filtered.length) {
-    list.innerHTML = '<div class="empty">（无任务）</div>';
-    return;
-  }
-  // 按分区分组，保持首次出现顺序
-  const groups = new Map();
+  if (!filtered.length) { list.innerHTML = '<div class="empty">（无任务）</div>'; return; }
+  const groups = new Map(); // 分区分组，保持首次出现顺序
   for (const t of filtered) {
     const k = t.section || '';
     if (!groups.has(k)) groups.set(k, []);
@@ -164,9 +208,39 @@ function renderTasks() {
     for (const t of items) html += taskHTML(t);
   }
   list.innerHTML = html;
-  // 分区输入联想
-  $('#section-options').innerHTML = [...new Set(state.tasks.map((t) => t.section).filter(Boolean))]
-    .map((s) => `<option value="${esc(s)}">`).join('');
+}
+
+// ── 统计视图 ──
+function renderStats() {
+  const open = state.pages.filter((p) => p.status === 'open');
+  $('#stats-list').innerHTML = open.length
+    ? open.map((p) => `<div class="card stat-card" data-id="${p.id}">
+        <div class="stat-head">
+          <span class="stat-title">${esc(p.title)}</span>
+          <span class="stat-total">共 ${p.stats.total} 项 · 待办 ${p.stats.open}</span>
+        </div>
+        <div class="progress big">${segBarHTML(p.stats.counts, p.stats.total)}</div>
+        <div class="progress-legend">${legendHTML(p.stats.counts)}</div>
+      </div>`).join('')
+    : '<div class="empty">（无打开的页）</div>';
+}
+
+// ── 归档视图 ──
+function renderArchive() {
+  const archived = state.pages.filter((p) => p.status === 'archived');
+  $('#archive-cards').innerHTML = archived.length
+    ? archived.map((p) => `<div class="card archived-card">
+        <div class="stat-head">
+          <span class="stat-title">${esc(p.title)}</span>
+          <span class="stat-total">归档于 ${(p.archived_at || '').slice(0, 10)}</span>
+        </div>
+        <div class="progress big">${segBarHTML(p.stats.counts, p.stats.total)}</div>
+        <div class="progress-legend">${legendHTML(p.stats.counts)}</div>
+        <div class="card-actions">
+          <button class="btn mini-btn shown" data-open="${p.id}">${ICONS.eye}查看内容</button>
+        </div>
+      </div>`).join('')
+    : '<div class="empty">（暂无归档页）</div>';
 }
 
 // ── 状态菜单 ──
@@ -178,7 +252,7 @@ function openStatusMenu(t, anchor) {
   menuEl = document.createElement('div');
   menuEl.className = 'menu';
   menuEl.innerHTML = Object.entries(STATUS).map(([st, m]) =>
-    `<button data-st="${st}"><span class="chip-sym ${m.cls}">${st}</span>${m.label}</button>`).join('');
+    `<button data-st="${st}"><span class="chip-sym ${m.cls}">${m.icon}</span>${m.label}</button>`).join('');
   document.body.appendChild(menuEl);
   const r = anchor.getBoundingClientRect();
   menuEl.style.left = Math.min(r.left, innerWidth - 170) + 'px';
@@ -189,6 +263,19 @@ function openStatusMenu(t, anchor) {
     if (st && st !== t.status) await act(api(`/tasks/${t.id}`, { method: 'PATCH', body: { status: st } }));
   });
   setTimeout(() => document.addEventListener('click', closeMenu, { once: true }));
+}
+
+// ── 分区下拉框（自绘）──
+function toggleSectionDD(force) {
+  const panel = $('#section-dd-panel');
+  const open = force ?? !panel.classList.contains('open');
+  if (open) {
+    const secs = [...new Set(state.tasks.map((t) => t.section).filter(Boolean))];
+    panel.innerHTML = secs.length
+      ? secs.map((s) => `<button type="button" class="dd-item" data-v="${esc(s)}">${esc(s)}</button>`).join('')
+      : '<div class="dd-empty">暂无分区，直接输入即新建</div>';
+  }
+  panel.classList.toggle('open', open);
 }
 
 // ── 弹窗 ──
@@ -223,6 +310,9 @@ function toast(msg, isErr = false) {
   el.textContent = msg;
   el.classList.toggle('err', isErr);
   el.style.display = 'block';
+  el.style.animation = 'none';
+  void el.offsetWidth; // 重启动画
+  el.style.animation = 'toastIn .2s ease';
   clearTimeout(toastTimer);
   toastTimer = setTimeout(() => { el.style.display = 'none'; }, isErr ? 4000 : 2200);
 }
@@ -263,27 +353,40 @@ function inlineEditDesc(el, t) {
 
 // ── 事件绑定 ──
 function bind() {
-  // 侧栏选页
-  for (const sel of ['#page-list', '#archive-list']) {
-    $(sel).addEventListener('click', (e) => {
-      const item = e.target.closest('.page-item');
-      if (item) { setPage(Number(item.dataset.id)); refresh(); }
-    });
-  }
+  $$('.ic[data-icon]').forEach((el) => { el.innerHTML = ICONS[el.dataset.icon] || ''; });
 
-  // 新建页
+  $('#side-nav').addEventListener('click', (e) => {
+    const b = e.target.closest('.side-link');
+    if (b) setView(b.dataset.view);
+  });
+
+  $('#page-list').addEventListener('click', (e) => {
+    const item = e.target.closest('.page-item');
+    if (item) { setPage(Number(item.dataset.id)); setView('board'); refresh(); }
+  });
+
+  $('#stats-list').addEventListener('click', (e) => {
+    const card = e.target.closest('.stat-card');
+    if (card) { setPage(Number(card.dataset.id)); setView('board'); refresh(); }
+  });
+
+  $('#archive-cards').addEventListener('click', (e) => {
+    const b = e.target.closest('[data-open]');
+    if (b) { setPage(Number(b.dataset.open)); setView('board'); refresh(); }
+  });
+
   $('#btn-new-page').onclick = async () => {
     const title = await modal({ title: '新建页', withInput: true, okLabel: '创建' });
     if (!title) return;
     try {
       const p = await api('/pages', { method: 'POST', body: { title } });
       setPage(p.id);
+      setView('board');
       await refresh();
       toast(`已创建并切换到「${p.title}」`);
     } catch (e) { toast(e.message, true); }
   };
 
-  // 归档页
   $('#btn-archive-page').onclick = async () => {
     const p = currentPage();
     const ok = await modal({
@@ -293,7 +396,6 @@ function bind() {
     if (ok) await act(api(`/pages/${p.id}/archive`, { method: 'POST' }));
   };
 
-  // 重命名页
   $('#page-title').ondblclick = async () => {
     const p = currentPage();
     if (!p || isReadOnly()) return;
@@ -301,7 +403,6 @@ function bind() {
     if (title && title !== p.title) await act(api(`/pages/${p.id}`, { method: 'PATCH', body: { title } }));
   };
 
-  // 筛选 Tab
   $('#filter-tabs').addEventListener('click', (e) => {
     const tab = e.target.closest('.tab');
     if (!tab) return;
@@ -311,7 +412,6 @@ function bind() {
     renderTasks();
   });
 
-  // 任务操作（事件委托）
   const list = $('#task-list');
   list.addEventListener('click', async (e) => {
     const btn = e.target.closest('[data-act]');
@@ -340,6 +440,22 @@ function bind() {
     if (t) inlineEditDesc(el, t);
   });
 
+  // 分区下拉框
+  $('#section-dd-toggle').addEventListener('click', (e) => {
+    e.stopPropagation();
+    toggleSectionDD();
+  });
+  $('#section-dd-panel').addEventListener('click', (e) => {
+    const item = e.target.closest('.dd-item');
+    if (item) {
+      $('#input-section').value = item.dataset.v;
+      toggleSectionDD(false);
+    }
+  });
+  document.addEventListener('click', (e) => {
+    if (!e.target.closest('#section-dd')) toggleSectionDD(false);
+  });
+
   // 添加任务
   const addTask = async () => {
     const desc = $('#input-desc').value.trim();
@@ -365,12 +481,15 @@ async function poll() {
 
 async function init() {
   bind();
-  const saved = Number(localStorage.getItem('todo.pageId'));
-  if (saved) setPage(saved, { save: false });
-  const hash = Number(location.hash.slice(2));
-  if (hash) setPage(hash, { save: false });
+  const hash = location.hash;
+  if (hash === '#stats' || hash === '#archive') setView(hash.slice(1));
+  const savedPage = Number(localStorage.getItem('todo.pageId'));
+  const hashPage = Number((hash.match(/^#p(\d+)$/) || [])[1]);
+  if (hashPage) setPage(hashPage, { save: false });
+  else if (savedPage) setPage(savedPage, { save: false });
   await poll();
   setInterval(poll, 10000);
 }
 
 init();
+

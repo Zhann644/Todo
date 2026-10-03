@@ -23,11 +23,31 @@ const MIME = {
 
 const now = () => new Date().toISOString();
 
-function send(res, status, data) {
+// CORS：web 与 API 分机部署时必须。
+// CORS_ORIGIN='*'（默认）或逗号分隔的来源白名单，如 'http://a:7424,http://b'
+const CORS_ORIGINS = (process.env.CORS_ORIGIN || '*').split(',').map((s) => s.trim());
+const CORS_BASE = {
+  'Access-Control-Allow-Methods': 'GET, POST, PATCH, DELETE, OPTIONS',
+  'Access-Control-Allow-Headers': 'Content-Type',
+  'Access-Control-Max-Age': '86400',
+};
+
+function corsHeaders(req) {
+  const origin = req.headers.origin;
+  const allow = CORS_ORIGINS.includes('*')
+    ? '*'
+    : origin && CORS_ORIGINS.includes(origin)
+      ? origin
+      : null;
+  return allow ? { ...CORS_BASE, 'Access-Control-Allow-Origin': allow } : { ...CORS_BASE };
+}
+
+function send(res, status, data, extra = {}) {
   const body = JSON.stringify(data);
   res.writeHead(status, {
     'Content-Type': 'application/json; charset=utf-8',
     'Content-Length': Buffer.byteLength(body),
+    ...extra,
   });
   res.end(body);
 }
@@ -140,6 +160,11 @@ export function createApp({ dataDir, webDir } = {}) {
 
   const server = createServer(async (req, res) => {
     try {
+      const cors = corsHeaders(req);
+      if (req.method === 'OPTIONS') {
+        res.writeHead(204, cors);
+        return res.end();
+      }
       const url = new URL(req.url, 'http://localhost');
       if (url.pathname.startsWith('/api/')) {
         const m = router.find(req.method, url.pathname);
@@ -147,13 +172,14 @@ export function createApp({ dataDir, webDir } = {}) {
         const body = ['POST', 'PATCH', 'PUT'].includes(req.method)
           ? await readBody(req)
           : {};
-        return send(res, m.status, m.handler({ db, params: m.params, query: url.searchParams, body }));
+        return send(res, m.status, m.handler({ db, params: m.params, query: url.searchParams, body }), cors);
       }
       serveStatic(res, staticDir, url.pathname);
     } catch (err) {
-      if (err instanceof HttpError) return send(res, err.statusCode, { error: err.message });
+      const cors = corsHeaders(req);
+      if (err instanceof HttpError) return send(res, err.statusCode, { error: err.message }, cors);
       console.error(err);
-      return send(res, 500, { error: '服务器内部错误' });
+      return send(res, 500, { error: '服务器内部错误' }, cors);
     }
   });
 

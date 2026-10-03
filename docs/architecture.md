@@ -93,10 +93,13 @@ docs/
 
 ## 运行与部署
 
-**架构模型：server 永远在（单可执行文件形态），客户端（CLI/Web）装任意处、纯连接。**
+**架构模型：server 永远在（单可执行文件形态），客户端（CLI/Web）装任意处、纯连接。web 与 API 可分机部署。**
 
-- 直接运行：`node todo-server/src/index.js`（`PORT` 默认 7423，`DATA_DIR` 默认 `./data`）
-- Docker：`docker build -t todo-workbench . && docker run -d -p 7423:7423 -v todo-data:/data todo-workbench`（或 `docker compose up -d`）
-- 单文件可执行（规划中 #28）：`todo.mjs`（server+web 内联）拖入项目 `.todo/runtime/`，`node .todo/runtime/todo.mjs` 即起，数据落 `DATA_DIR`
+- 直接运行：`scripts/start.sh` 同时拉起 API(:7423) 与 web 静态服务器(:7424)；也可分别
+  `node todo-server/src/index.js`（`PORT`/`DATA_DIR`）与 `node todo-web/serve.js`（`WEB_PORT`）
+- 分机部署：web 文件放任意机器，`node todo-web/serve.js` 托管（或任意静态服务器）；前端
+  `todo-web/config.js` 里把 `TODO_API_BASE` 改成 API 绝对地址；server 端设置 `CORS_ORIGIN`
+  （`'*'` 或站点来源白名单）允许跨域
+- Docker（仅 API）：`docker build -t todo-workbench . && docker run -d -p 7423:7423 -v todo-data:/data todo-workbench`
 - cli：`task …`（装于 `~/.local/share/todo/bin` 等任意位置），`TASKS_SERVER` 指向 server、`TASKS_PAGE` 选页
 - 旧原型 tasks.sh 已退役，仅作语义参考
