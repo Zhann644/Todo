@@ -1,31 +1,31 @@
 #!/usr/bin/env node
-// task — ToDo 工作台 CLI（Agent 与人共用；零 npm 依赖，Node ≥18 内置 fetch）
+// todo — ToDo 工作台 CLI（Agent 与人共用；零 npm 依赖，Node ≥18 内置 fetch）
 //
 // 用法:
-//   task page                      当前页信息
-//   task page list [all]           页列表（默认 open 页；all 含归档页）
-//   task page add <标题>           新建页并切换为当前页
-//   task page use <id>            切换当前页
-//   task page rename <id> <标题>   改页标题
-//   task page archive <id>        归档页（封存，只读不可动）
-//   task page unarchive <id>      恢复归档页
-//   task page rm <id>             删除页（连带任务，不可恢复）
+//   todo page                      当前页信息
+//   todo page list [all]           页列表（默认 open 页；all 含归档页）
+//   todo page add <标题>           新建页并切换为当前页
+//   todo page use <id>            切换当前页
+//   todo page rename <id> <标题>   改页标题
+//   todo page archive <id>        归档页（封存，只读不可动）
+//   todo page unarchive <id>      恢复归档页
+//   todo page rm <id>             删除页（连带任务，不可恢复）
 //
-//   task export [页id] [文件]      导出 v2 行格式（缺省当前页；给文件名则写文件，否则打印）
-//   task import <文件>            导入 v2 行格式为新页（状态/备注/分区原样保留）
+//   todo export [页id] [文件]      导出 v2 行格式（缺省当前页；给文件名则写文件，否则打印）
+//   todo import <文件>            导入 v2 行格式为新页（状态/备注/分区原样保留）
 //
-//   task list [open|all|状态符|关键词]   列任务（默认 open = 🚧🔲❓；分区作标题行分组）
-//   task add [-s 分区] <描述...>         立卡（🔲）
-//   task show <n>                        单任务全文
-//   task start <n>                       → 🚧
-//   task done <n> [备注]                 → ✅，备注追加
-//   task cancel <n> [原因]               → ❌
-//   task set <n> <状态符> [备注]         通用状态设置
-//   task edit <n> <新描述...>            改描述
-//   task rm <n>                          删除任务
+//   todo list [open|all|状态符|关键词]   列任务（默认 open = 🚧🔲❓；分区作标题行分组）
+//   todo add [-s 分区] <描述...>         立卡（🔲）
+//   todo show <n>                        单任务全文
+//   todo start <n>                       → 🚧
+//   todo done <n> [备注]                 → ✅，备注追加
+//   todo cancel <n> [原因]               → ❌
+//   todo set <n> <状态符> [备注]         通用状态设置
+//   todo edit <n> <新描述...>            改描述
+//   todo rm <n>                          删除任务
 //
-//   task open                      跨页待办切片（会话恢复入口）
-//   task stats [all]               各页状态计数（all 含归档页）
+//   todo open                      跨页待办切片（会话恢复入口）
+//   todo stats [all]               各页状态计数（all 含归档页）
 //
 // 环境: TASKS_SERVER（默认 http://localhost:7423）、TASKS_PAGE（覆盖当前页）
 // 当前页持久化: ~/.tasks-page
@@ -87,7 +87,7 @@ async function currentPage() {
   if (pinned) return pinned;
   const pages = await api('GET', '/api/pages');
   if (!pages.length) {
-    console.error('错误: 无打开的页，先执行 task page add <标题>');
+    console.error('错误: 无打开的页，先执行 todo page add <标题>');
     process.exit(1);
   }
   pinPage(pages[0].id);

@@ -76,27 +76,27 @@ Agent 会话恢复切片：所有 **open 页** 的 open 任务，按页分组；
 ### GET /stats?include=archived
 全局统计：每页各状态计数（对应原型 `stats` + `sections` 合并）。
 
-## CLI（todo-cli/task.js，Node ≥18 单文件，零依赖）
+## CLI（todo-cli/todo，Node ≥18 单文件，零依赖）
 
 当前页解析：`TASKS_PAGE` 环境变量优先，其次 `~/.tasks-page`；首次使用自动 pin 第一个 open 页。
 
 | 命令 | API |
 |---|---|
-| `task page [current]` | GET /api/pages/:id |
-| `task page list [all]` | GET /api/pages[?include=archived] |
-| `task page add <标题>` | POST /api/pages（并设为当前页） |
-| `task page use <id>` | GET /api/pages/:id + 本地 pin |
-| `task page rename <id> <标题>` | PATCH /api/pages/:id |
-| `task page archive <id>` | POST /api/pages/:id/archive |
-| `task page unarchive <id>` | POST /api/pages/:id/unarchive |
-| `task list [open\|all\|状态符\|关键词]` | GET /api/pages/:id/tasks?filter=…（关键词为本地过滤） |
-| `task add [-s 分区] <描述...>` | POST /api/pages/:id/tasks |
-| `task show <n>` | GET /api/pages/:id/tasks?filter=all 本地按 seq 定位 |
+| `todo page [current]` | GET /api/pages/:id |
+| `todo page list [all]` | GET /api/pages[?include=archived] |
+| `todo page add <标题>` | POST /api/pages（并设为当前页） |
+| `todo page use <id>` | GET /api/pages/:id + 本地 pin |
+| `todo page rename <id> <标题>` | PATCH /api/pages/:id |
+| `todo page archive <id>` | POST /api/pages/:id/archive |
+| `todo page unarchive <id>` | POST /api/pages/:id/unarchive |
+| `todo list [open\|all\|状态符\|关键词]` | GET /api/pages/:id/tasks?filter=…（关键词为本地过滤） |
+| `todo add [-s 分区] <描述...>` | POST /api/pages/:id/tasks |
+| `todo show <n>` | GET /api/pages/:id/tasks?filter=all 本地按 seq 定位 |
 | `task start/done/cancel/set/edit <n>` | PATCH /api/tasks/:id |
-| `task rm <n>` | DELETE /api/tasks/:id |
-| `task open` | GET /api/open |
-| `task stats [all]` | GET /api/stats[?include=archived] |
-| `task export [页id] [文件]` | GET 组合（页详情+全任务），渲染 v2 行格式输出 |
-| `task import <文件>` | POST /api/pages + 逐条 POST/PATCH（状态/备注/分区原样保留） |
+| `todo rm <n>` | DELETE /api/tasks/:id |
+| `todo open` | GET /api/open |
+| `todo stats [all]` | GET /api/stats[?include=archived] |
+| `todo export [页id] [文件]` | GET 组合（页详情+全任务），渲染 v2 行格式输出 |
+| `todo import <文件>` | POST /api/pages + 逐条 POST/PATCH（状态/备注/分区原样保留） |
 
 服务启停：`scripts/start.sh [start|stop|restart|status]`（启动前自动清理端口残留进程）。
