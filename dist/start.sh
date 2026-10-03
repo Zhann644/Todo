@@ -14,7 +14,7 @@ stop() {
 case "${1:-start}" in
 start)
     stop; sleep 0.3
-    PORT="$PORT" DATA_DIR="$DATA_DIR" nohup node todo-server.mjs >>"$DATA_DIR/server.log" 2>&1 &
+    PORT="$PORT" DATA_DIR="$DATA_DIR" nohup node todo-server >>"$DATA_DIR/server.log" 2>&1 &
     echo $! >"$DATA_DIR/server.pid"
     echo "todo-server API http://localhost:$PORT（数据 $DATA_DIR）"
     ;;

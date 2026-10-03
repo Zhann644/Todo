@@ -3,7 +3,7 @@
 #
 # 用法:
 #   scripts/install.sh cli                 安装客户端（todo + todo-web）到 ~/.local/share/todo/bin，软链 ~/.local/bin
-#   scripts/install.sh dist [目标目录]     部署 server 到项目（默认 ./.todo/runtime）：仅 todo-server.mjs + start.sh
+#   scripts/install.sh dist [目标目录]     部署 server 到项目（默认 ./.todo/runtime）：仅 todo-server + start.sh
 #   scripts/install.sh server [目标目录]   源码目录版部署（同上布局）
 #
 # 布局：server 程序在 <目标>/，数据在 <目标>/../data（即 .todo/runtime 与 .todo/data）
@@ -18,7 +18,7 @@ cli)
     BIN_DIR="${2:-$HOME/.local/share/todo/bin}"
     mkdir -p "$BIN_DIR" "$HOME/.local/bin"
     cp "$ROOT/dist/todo" "$BIN_DIR/todo"
-    cp "$ROOT/dist/todo-web.mjs" "$BIN_DIR/todo-web"
+    cp "$ROOT/dist/todo-web" "$BIN_DIR/todo-web"
     chmod +x "$BIN_DIR/todo" "$BIN_DIR/todo-web"
     ln -sf "$BIN_DIR/todo" "$HOME/.local/bin/todo"
     ln -sf "$BIN_DIR/todo-web" "$HOME/.local/bin/todo-web"
@@ -30,10 +30,10 @@ cli)
 
 dist)
     DEST="${2:-$PWD/.todo/runtime}"
-    [ -f "$ROOT/dist/todo-server.mjs" ] || node "$ROOT/scripts/build.mjs"
+    [ -f "$ROOT/dist/todo-server" ] || node "$ROOT/scripts/build.mjs"
     mkdir -p "$DEST"
-    rm -f "$DEST/todo-web.mjs" "$DEST/task" "$DEST/task.js"   # 清理旧布局残留
-    cp "$ROOT/dist/todo-server.mjs" "$DEST/"
+    rm -f "$DEST/todo-web" "$DEST/task" "$DEST/task.js"   # 清理旧布局残留
+    cp "$ROOT/dist/todo-server" "$DEST/"
     cp "$ROOT/dist/start.sh" "$DEST/"
     chmod +x "$DEST/start.sh"
     echo "已部署 server 到 $DEST"

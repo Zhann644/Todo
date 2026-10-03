@@ -30,7 +30,7 @@
 // 环境: TASKS_SERVER（默认 http://localhost:7423）、TASKS_PAGE（覆盖当前页）
 // 当前页持久化: ~/.tasks-page
 
-import { readFileSync, writeFileSync, unlinkSync } from 'node:fs';
+const { readFileSync, writeFileSync, unlinkSync } = require('node:fs');
 
 const BASE = (process.env.TASKS_SERVER || 'http://localhost:7423').replace(/\/$/, '');
 const PAGE_FILE = `${process.env.HOME || process.env.USERPROFILE}/.tasks-page`;
@@ -38,7 +38,7 @@ const STATUSES = ['✅', '🚧', '🔲', '❓', '❌'];
 
 const USAGE = (() => {
   const lines = [];
-  for (const l of readFileSync(new URL(import.meta.url), 'utf8').split('\n')) {
+  for (const l of readFileSync(__filename, 'utf8').split('\n')) {
     if (l.startsWith('//')) lines.push(l.slice(2).trimEnd());
     else break;
   }

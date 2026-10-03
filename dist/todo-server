@@ -1,11 +1,11 @@
 #!/usr/bin/env node
 // todo-server.mjs — 单文件发行版（由 scripts/build.mjs 生成，勿手改）
 // 用法: PORT=7423 DATA_DIR=./data node todo-server.mjs
-import { DatabaseSync } from 'node:sqlite';
-import { createServer } from 'node:http';
-import { dirname, join } from 'node:path';
-import { fileURLToPath, pathToFileURL } from 'node:url';
-import { mkdirSync } from 'node:fs';
+const { DatabaseSync } = require('node:sqlite');
+const { createServer } = require('node:http');
+const { dirname, join } = require('node:path');
+const { fileURLToPath, pathToFileURL } = require('node:url');
+const { mkdirSync } = require('node:fs');
 
 // ── errors.js ──
 const __ns_errors = (() => {
@@ -318,9 +318,6 @@ return { STATUSES, OPEN_STATUSES, toLine, register };
 
 // ── index.js ──
 const __ns_index = (() => {
-const __dirname = dirname(fileURLToPath(import.meta.url));
-const ROOT = join(__dirname, '..');
-
 const now = () => new Date().toISOString();
 
 // CORS：web 与 API 分机部署时必须。
@@ -508,8 +505,7 @@ function serveStatic(res, staticDir, pathname) {
 return { createApp };
 })();
 
-const isMain = process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).toString();
-if (isMain) {
+if (require.main === module) {
   const port = Number(process.env.PORT) || 7423;
   __ns_index.createApp().listen(port, () => {
     console.log(`todo-server listening on http://localhost:${port}`);

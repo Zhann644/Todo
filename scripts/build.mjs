@@ -1,8 +1,8 @@
 #!/usr/bin/env node
 // build.mjs — 打包三个单文件发行版到 dist/
-//   dist/todo-server.mjs : API server（模块合并为单文件，零依赖）
+//   dist/todo-server : API server（模块合并为单文件，零依赖）
 //   dist/start.sh        : server 启停脚本（与 todo-server.mjs 一起拖入 .todo/runtime）
-//   dist/todo-web.mjs    : Web 静态服务器 + 内联页面（单文件，装任意处）
+//   dist/todo-web        : Web 静态服务器 + 内联页面（单文件，装任意处）
 //   dist/todo            : CLI（单文件，装任意处）
 import { readFileSync, writeFileSync, mkdirSync, copyFileSync, statSync } from 'node:fs';
 import { join, dirname } from 'node:path';
@@ -20,7 +20,11 @@ function defsPush(block) {
 
 // index 源码自带的 main 块需剥离（模板会追加统一入口，否则重复监听）
 function stripMain(f, body) {
-  return f === 'index' ? body.replace(/\nconst isMain =[\s\S]*$/, '\n') : body;
+  if (f !== 'index') return body;
+  return body
+    .replace(/\nconst isMain =[\s\S]*$/, '')
+    .replace(/^const __dirname = .*$/m, '')
+    .replace(/^const ROOT = .*$/m, '');
 }
 
 // ── 1) server 单文件：按依赖顺序合并模块，跨模块引用改写为命名空间 ──
@@ -64,7 +68,7 @@ for (const f of ORDER) {
 }
 
 const importLines = [...nodeImports.entries()]
-  .map(([mod, names]) => `import { ${[...names].sort().join(', ')} } from '${mod}';`)
+  .map(([mod, names]) => `const { ${[...names].sort().join(', ')} } = require('${mod}');`)
   .sort()
   .join('\n');
 
@@ -75,15 +79,14 @@ ${importLines}
 
 ${defs.join('\n\n')}
 
-const isMain = process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).toString();
-if (isMain) {
+if (require.main === module) {
   const port = Number(process.env.PORT) || 7423;
   __ns_index.createApp().listen(port, () => {
     console.log(\`todo-server listening on http://localhost:\${port}\`);
   });
 }
 `;
-writeFileSync(join(DIST, 'todo-server.mjs'), serverOut);
+writeFileSync(join(DIST, 'todo-server'), serverOut);
 
 // ── 2) server 启停脚本（仅 API；与 todo-server.mjs 一起拖入 .todo/runtime）──
 const START_SH = `#!/usr/bin/env bash
@@ -102,7 +105,7 @@ stop() {
 case "\${1:-start}" in
 start)
     stop; sleep 0.3
-    PORT="$PORT" DATA_DIR="$DATA_DIR" nohup node todo-server.mjs >>"$DATA_DIR/server.log" 2>&1 &
+    PORT="$PORT" DATA_DIR="$DATA_DIR" nohup node todo-server >>"$DATA_DIR/server.log" 2>&1 &
     echo $! >"$DATA_DIR/server.pid"
     echo "todo-server API http://localhost:$PORT（数据 $DATA_DIR）"
     ;;
@@ -133,7 +136,7 @@ html = html.replace('<script src="app.js"></script>', () => `<script>\n${appjs}\
 const webOut = `#!/usr/bin/env node
 // todo-web.mjs — 单文件发行版（页面已内联，由 scripts/build.mjs 生成，勿手改）
 // 用法: WEB_PORT=7424 TODO_API_BASE=http://localhost:7423 node todo-web.mjs
-import { createServer } from 'node:http';
+const { createServer } = require('node:http');
 
 const PORT = Number(process.env.WEB_PORT) || 7424;
 const API_BASE = process.env.TODO_API_BASE || 'http://localhost:7423';
@@ -151,12 +154,12 @@ createServer((req, res) => {
   console.log(\`todo-web serving on http://localhost:\${PORT} (API: \${API_BASE})\`);
 });
 `;
-writeFileSync(join(DIST, 'todo-web.mjs'), webOut);
+writeFileSync(join(DIST, 'todo-web'), webOut);
 
 // ── 4) CLI 复制 ──
 copyFileSync(join(ROOT, 'todo-cli/todo'), join(DIST, 'todo'));
 
-for (const f of ['todo-server.mjs', 'todo-web.mjs', 'todo', 'start.sh']) {
+for (const f of ['todo-server', 'todo-web', 'todo', 'start.sh']) {
   const kb = (statSync(join(DIST, f)).size / 1024).toFixed(1);
   console.log(`dist/${f}  ${kb} KB`);
 }

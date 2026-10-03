@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // todo-web.mjs — 单文件发行版（页面已内联，由 scripts/build.mjs 生成，勿手改）
 // 用法: WEB_PORT=7424 TODO_API_BASE=http://localhost:7423 node todo-web.mjs
-import { createServer } from 'node:http';
+const { createServer } = require('node:http');
 
 const PORT = Number(process.env.WEB_PORT) || 7424;
 const API_BASE = process.env.TODO_API_BASE || 'http://localhost:7423';
