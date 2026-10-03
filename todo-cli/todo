@@ -10,7 +10,12 @@ const STATUSES = ['✅', '🚧', '🔲', '❓', '❌'];
 
 const HELP = `todo — ToDo 工作台 CLI（Agent 与人共用；零 npm 依赖，Node ≥18）
 
-用法:
+语义约定:
+  todo page ...       页管理（页 = 一张独立任务清单）
+  todo task ...       任务操作（作用于当前页；「task 」前缀可省略）
+  todo <跨页命令>     跨页视图与导入导出
+
+页管理:
   todo page                      当前页信息
   todo page list [all]           页列表（默认 open 页；all 含归档页）
   todo page add <标题>           新建页并切换为当前页
@@ -20,27 +25,30 @@ const HELP = `todo — ToDo 工作台 CLI（Agent 与人共用；零 npm 依赖�
   todo page unarchive <id>       恢复归档页
   todo page rm <id>              删除页（连带任务，不可恢复）
 
-  todo list [open|all|状态符|关键词]   列任务（默认 open = 🚧🔲❓；分区作标题行分组）
-  todo add [-s 分区] <描述...>         立卡（🔲）
-  todo show <n>                        单任务全文
-  todo start <n>                       → 🚧
-  todo done <n> [备注]                 → ✅，备注追加
-  todo cancel <n> [原因]               → ❌
-  todo set <n> <状态符> [备注]         通用状态设置
-  todo edit <n> <新描述...>            改描述
-  todo rm <n>                          删除任务
+任务操作（[task] 前缀可省略，作用于当前页）:
+  todo [task] list [open|all|状态符|关键词]   列任务（默认 open = 🚧🔲❓）
+  todo [task] add [-s 分区] <描述...>          立卡（🔲）
+  todo [task] show <n>                         单任务全文
+  todo [task] start <n>                        → 🚧
+  todo [task] done <n> [备注]                  → ✅，备注追加
+  todo [task] cancel <n> [原因]                → ❌
+  todo [task] set <n> <状态符> [备注]          通用状态设置
+  todo [task] edit <n> <新描述...>             改描述
+  todo [task] note <n> [备注]                  查看/追加备注；-s <备注...> 替换；-c 清除
+  todo [task] rm <n>                           删除任务
+  todo [task] sections                         分区分组统计
 
-  todo open                      跨页待办切片（会话恢复入口）
-  todo stats [all]               各页状态计数（all 含归档页）
+跨页:
+  todo open / pending           跨页待办切片（会话恢复入口）
+  todo stats [all]              各页状态计数（all 含归档页）
   todo export [页id] [文件]      导出 v2 行格式（缺省当前页；给文件名则写文件，否则打印）
-  todo import <文件>             导入 v2 行格式为新页（状态/备注/分区原样保留）
+  todo import <文件>            导入 v2 行格式为新页（状态/备注/分区原样保留）
 
 环境:
   TASKS_SERVER   server 地址（默认 http://localhost:7423）
   TASKS_PAGE     覆盖当前页 id（默认记录于 ~/.tasks-page）
 
-状态符: ✅ 已完成 · 🚧 进行中 · 🔲 待办 · ❓ 待澄清 · ❌ 已取消
-`;
+状态符: ✅ 已完成 · 🚧 进行中 · 🔲 待办 · ❓ 待澄清 · ❌ 已取消`;
 
 async function api(method, path, body) {
   let res;
@@ -127,13 +135,25 @@ function usageExit(msg) {
 }
 
 // 统一参数解构：argv = [node, script, cmd, ...rest]
-const [, , cmd, ...rest] = process.argv;
+let [, , cmd, ...rest] = process.argv;
 
 if (!cmd || cmd === 'help' || cmd === '-h' || cmd === '--help') {
+  // noop（下方处理）
   console.log(HELP);
   process.exit(0);
 }
 
+
+
+// 统一语义：todo task <子命令> 等价于省略 task 的快捷形式
+if (cmd === 'task') {
+  cmd = rest[0];
+  rest = rest.slice(1);
+  if (!cmd) {
+    console.error('错误: task 需要子命令（list/add/show/start/done/cancel/set/edit/note/rm/sections）');
+    process.exit(1);
+  }
+}
 (async () => {
   try {
     switch (cmd) {
@@ -323,7 +343,8 @@ if (!cmd || cmd === 'help' || cmd === '-h' || cmd === '--help') {
       }
 
       // ── 跨页 ──
-      case 'open': {
+      case 'open':
+      case 'pending': {
         const groups = await api('GET', '/api/open');
         if (!groups.length) return console.log('（无待办）');
         const out = [];

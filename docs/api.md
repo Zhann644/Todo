@@ -78,6 +78,8 @@ Agent 会话恢复切片：所有 **open 页** 的 open 任务，按页分组；
 
 ## CLI（todo-cli/todo，Node ≥18 单文件，零依赖）
 
+统一语义：`todo task ...` 为任务操作显式前缀（可省略）；`todo open`（别名 pending）为跨页待办切片。
+
 当前页解析：`TASKS_PAGE` 环境变量优先，其次 `~/.tasks-page`；首次使用自动 pin 第一个 open 页。
 
 | 命令 | API |
