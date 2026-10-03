@@ -1,6 +1,5 @@
 import { createServer } from 'node:http';
-import { readFileSync, existsSync, statSync } from 'node:fs';
-import { join, dirname, extname } from 'node:path';
+import { join, dirname } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { openDb } from './db.js';
 import { Router } from './router.js';
@@ -10,16 +9,6 @@ import { HttpError } from './errors.js';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const ROOT = join(__dirname, '..');
-
-const MIME = {
-  '.html': 'text/html; charset=utf-8',
-  '.js': 'text/javascript; charset=utf-8',
-  '.css': 'text/css; charset=utf-8',
-  '.json': 'application/json; charset=utf-8',
-  '.svg': 'image/svg+xml',
-  '.png': 'image/png',
-  '.ico': 'image/x-icon',
-};
 
 const now = () => new Date().toISOString();
 
@@ -129,9 +118,8 @@ function search(db, q) {
     }));
 }
 
-export function createApp({ dataDir, webDir } = {}) {
+export function createApp({ dataDir } = {}) {
   const db = openDb(dataDir);
-  const staticDir = webDir ?? join(ROOT, '..', 'todo-web');
   const router = new Router();
   registerPages(router, db);
   registerTasks(router, db);
@@ -174,7 +162,10 @@ export function createApp({ dataDir, webDir } = {}) {
           : {};
         return send(res, m.status, m.handler({ db, params: m.params, query: url.searchParams, body }), cors);
       }
-      serveStatic(res, staticDir, url.pathname);
+      // 纯 API 服务：Web 界面由 todo-web/serve.js 单独托管
+      return send(res, 404, {
+        error: '这是 API 服务（无 Web 界面）。Web 入口见 todo-web/serve.js 端口（默认 7424）',
+      });
     } catch (err) {
       const cors = corsHeaders(req);
       if (err instanceof HttpError) return send(res, err.statusCode, { error: err.message }, cors);

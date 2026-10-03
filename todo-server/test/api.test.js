@@ -7,7 +7,7 @@ import { createApp } from '../src/index.js';
 
 async function withServer(fn) {
   const dataDir = mkdtempSync(join(tmpdir(), 'todo-test-'));
-  const server = createApp({ dataDir, webDir: '/nonexistent' });
+  const server = createApp({ dataDir });
   await new Promise((r) => server.listen(0, r));
   const base = `http://127.0.0.1:${server.address().port}`;
   try {
