@@ -36,6 +36,11 @@ dist)
     cp "$ROOT/dist/todo-server" "$DEST/"
     cp "$ROOT/scripts/start.sh.tmpl" "$DEST/start.sh"
     chmod +x "$DEST/start.sh"
+    # 若服务原本在跑，自动重启以加载新构建
+    PID_FILE="/tmp/todo-server-${PORT:-7423}.pid"
+    if [ -f "$PID_FILE" ] && kill -0 "$(cat "$PID_FILE")" 2>/dev/null; then
+      "$DEST/start.sh" restart
+    fi
     echo "已部署 server 到 $DEST"
     echo "  启动: $DEST/start.sh start"
     echo "  数据: $(dirname "$DEST")/pages/"

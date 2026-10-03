@@ -15,6 +15,12 @@ stop() {
 }
 start() {
     stop; sleep 0.3
+    # 端口预检：无 pid 文件的旧实例占用端口时给出明确提示
+    if timeout 1 bash -c "exec 3<>/dev/tcp/127.0.0.1/"$PORT"" 2>/dev/null; then
+        exec 3>&- 3<&-
+        echo "错误: 端口 $PORT 已被占用（可能是无 pid 记录的旧实例）。用 lsof -i :$PORT 找到并手动处理。" >&2
+        exit 1
+    fi
     PORT="$PORT" PAGES_DIR="$PAGES_DIR" nohup node "$SRV" >>"$LOG_FILE" 2>&1 &
     echo $! >"$PID_FILE"
     echo "todo-server API http://localhost:$PORT（数据 $PAGES_DIR）"

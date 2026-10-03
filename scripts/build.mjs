@@ -28,7 +28,7 @@ function stripMain(f, body) {
 }
 
 // ── 1) server 单文件：按依赖顺序合并模块，跨模块引用改写为命名空间 ──
-const ORDER = ['errors', 'store', 'pages', 'tasks', 'index'];
+const ORDER = ['errors', 'router', 'store', 'pages', 'tasks', 'index'];
 const ns = (f) => `__ns_${f}`;
 const nodeImports = new Map(); // 'node:fs' -> Set(名称)
 
@@ -59,6 +59,10 @@ for (const f of ORDER) {
 
   // 去掉 export 前缀并收集导出名
   const exports = [];
+  src = src.replace(/^export\s*\{([^}]*)\};?\s*$/gm, (m, names) => {
+    for (const n of names.split(',')) exports.push(n.trim());
+    return '';
+  });
   src = src.replace(/^export\s+(function|class|const|let|var)\s+(\w+)/gm, (m, kw, n) => {
     exports.push(n);
     return `${kw} ${n}`;
