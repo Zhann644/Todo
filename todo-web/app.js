@@ -70,17 +70,20 @@ async function refresh() {
 async function loadPages() {
   const pages = await api('/pages?include=archived');
   const key = JSON.stringify(pages);
-  if (key === pagesKey) return;
-  pagesKey = key;
-  state.pages = pages;
-  if (!pages.find((p) => p.id === state.pageId)) {
-    const first = pages.find((p) => p.status === 'open') || pages[0];
-    if ((first?.id ?? null) !== state.pageId) setPage(first ? first.id : null, { save: false });
+  const changed = key !== pagesKey;
+  if (changed) {
+    pagesKey = key;
+    state.pages = pages;
+    if (!pages.find((p) => p.id === state.pageId)) {
+      const first = pages.find((p) => p.status === 'open') || pages[0];
+      if ((first?.id ?? null) !== state.pageId) setPage(first ? first.id : null, { save: false });
+    }
+    renderHeader();
+    if (state.view === 'stats') renderStats();
+    if (state.view === 'archive') renderArchive();
   }
+  // 侧栏选中态跟随当前页变化，不参与变更门控
   renderSidebar();
-  renderHeader();
-  if (state.view === 'stats') renderStats();
-  if (state.view === 'archive') renderArchive();
 }
 
 async function loadTasks() {
@@ -416,6 +419,26 @@ function bind() {
       text: `将「${p.title}」恢复为可编辑的打开页。`,
     });
     if (ok) await act(api(`/pages/${p.id}/unarchive`, { method: 'POST' }));
+  };
+
+  // 删除页（连带任务，不可恢复）
+  $('#btn-del-page').onclick = async () => {
+    const p = currentPage();
+    const ok = await modal({
+      title: '删除此页', danger: true, okLabel: '删除',
+      text: `删除「${p.title}」及其全部 ${p.stats.total} 项任务？此操作不可撤销。`,
+    });
+    if (!ok) return;
+    try {
+      await api(`/pages/${p.id}`, { method: 'DELETE' });
+      localStorage.removeItem('todo.pageId');
+      setPage(null, { save: false });
+      pagesKey = '';
+      await refresh();
+      toast(`已删除「${p.title}」`);
+    } catch (e) {
+      toast(e.message, true);
+    }
   };
 
   $('#page-title').ondblclick = async () => {

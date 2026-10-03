@@ -213,6 +213,24 @@ test('跨页：/api/open 切片、/api/stats、/api/search', async () => {
   });
 });
 
+test('删除页：连带任务删除', async () => {
+  await withServer(async (base) => {
+    const hdr = { 'Content-Type': 'application/json' };
+    const p = await (
+      await fetch(`${base}/api/pages`, { method: 'POST', headers: hdr, body: JSON.stringify({ title: '待删页' }) })
+    ).json();
+    const t = await (
+      await fetch(`${base}/api/pages/${p.id}/tasks`, { method: 'POST', headers: hdr, body: JSON.stringify({ desc: '里面的任务' }) })
+    ).json();
+
+    const r = await fetch(`${base}/api/pages/${p.id}`, { method: 'DELETE' });
+    assert.equal((await r.json()).ok, true);
+    assert.equal((await (await fetch(`${base}/api/pages?include=archived`)).json()).length, 0);
+    assert.equal((await fetch(`${base}/api/tasks/${t.id}`)).status, 404);
+    assert.equal((await fetch(`${base}/api/pages/${p.id}`)).status, 404);
+  });
+});
+
 test('删除任务与页内序号自增、404/400 错误处理', async () => {
   await withServer(async (base) => {
     const hdr = { 'Content-Type': 'application/json' };

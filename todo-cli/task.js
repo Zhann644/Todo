@@ -9,6 +9,7 @@
 //   task page rename <id> <标题>   改页标题
 //   task page archive <id>        归档页（封存，只读不可动）
 //   task page unarchive <id>      恢复归档页
+//   task page rm <id>             删除页（连带任务，不可恢复）
 //
 //   task export [页id] [文件]      导出 v2 行格式（缺省当前页；给文件名则写文件，否则打印）
 //   task import <文件>            导入 v2 行格式为新页（状态/备注/分区原样保留）
@@ -29,7 +30,7 @@
 // 环境: TASKS_SERVER（默认 http://localhost:7423）、TASKS_PAGE（覆盖当前页）
 // 当前页持久化: ~/.tasks-page
 
-import { readFileSync, writeFileSync } from 'node:fs';
+import { readFileSync, writeFileSync, unlinkSync } from 'node:fs';
 
 const BASE = (process.env.TASKS_SERVER || 'http://localhost:7423').replace(/\/$/, '');
 const PAGE_FILE = `${process.env.HOME || process.env.USERPROFILE}/.tasks-page`;
@@ -184,7 +185,14 @@ if (!cmd || cmd === 'help' || cmd === '-h' || cmd === '--help') {
           const p = await api('POST', `/api/pages/${id}/archive`);
           return console.log(`#${p.id} [${p.status}] ${p.title}（封存，只读）`);
         }
-        if (p0 === 'unarchive') {
+        if (p0 === 'rm') {
+        const id = Number(rest[1]);
+        if (!id) usageExit('page rm <id>');
+        const r = await api('DELETE', `/api/pages/${id}`);
+        if (activePageId() === id) { try { unlinkSync(PAGE_FILE); } catch {} }
+        return console.log(`已删除页 #${id} ${r.title}`);
+      }
+      if (p0 === 'unarchive') {
           const id = Number(rest[1]);
           if (!id) usageExit('page unarchive <id>');
           const p = await api('POST', `/api/pages/${id}/unarchive`);

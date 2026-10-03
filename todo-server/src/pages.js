@@ -87,4 +87,12 @@ export function register(router, db) {
     db.prepare("UPDATE pages SET status = 'open', archived_at = NULL WHERE id = ?").run(page.id);
     return shapePage(db.prepare('SELECT * FROM pages WHERE id = ?').get(page.id));
   });
+
+  // 删除页（连带任务，不可恢复）
+  router.add('DELETE', '/api/pages/:id', ({ params }) => {
+    const page = getPageRow(db, params.id);
+    db.prepare('DELETE FROM tasks WHERE page_id = ?').run(page.id);
+    db.prepare('DELETE FROM pages WHERE id = ?').run(page.id);
+    return { ok: true, id: page.id, title: page.title };
+  });
 }
