@@ -1,11 +1,11 @@
 #!/usr/bin/env node
 // web-dist-template.js — todo-web 单文件版的源模板（build.mjs 读取此文件并注入内联页面）
 // 用法: todo-web [start|stop|restart|status|fg]
-import { createServer } from 'node:http';
-import { spawn } from 'node:child_process';
-import { readFileSync, writeFileSync, unlinkSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+const { createServer } = require('node:http');
+const { spawn } = require('node:child_process');
+const { readFileSync, writeFileSync, unlinkSync } = require('node:fs');
+const { tmpdir } = require('node:os');
+const { join } = require('node:path');
 
 const PORT = Number(process.env.WEB_PORT) || 7424;
 const API_BASE = process.env.TODO_API_BASE || 'http://localhost:7423';
@@ -24,6 +24,10 @@ function serve() {
       'Cache-Control': 'no-cache',
     });
     res.end(body);
+  });
+  server.on('error', (err) => {
+    console.error(`错误: ${err.code === 'EADDRINUSE' ? `端口 ${PORT} 已被占用（可能有旧实例在跑，试试 todo-web stop 或手动 kill）` : err.message}`);
+    process.exit(1);
   });
   server.listen(PORT, () => {
     console.log(`todo-web http://localhost:${PORT} (API: ${API_BASE}) pid=${process.pid}`);
@@ -51,7 +55,11 @@ async function portUp() {
 async function start() {
   const pid = runningPid();
   if (pid) return console.log(`todo-web 已在运行 (pid ${pid}) http://localhost:${PORT}`);
-  const child = spawn(process.execPath, [fileURLToPath(import.meta.url), '__serve'], {
+  if (await portUp()) {
+    console.error(`错误: 端口 ${PORT} 已有服务在跑（可能是旧实例，无 pid 文件）。请手动处理后再 start。`);
+    process.exit(1);
+  }
+  const child = spawn(process.execPath, [__filename, '__serve'], {
     detached: true,
     stdio: 'ignore',
     env: process.env,

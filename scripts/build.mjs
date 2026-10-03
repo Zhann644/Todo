@@ -122,38 +122,16 @@ esac
 `;
 writeFileSync(join(DIST, 'start.sh'), START_SH);
 
-// ── 3) web 单文件：serve + 内联页面 ──
+// ── 3) web 单文件：守护化模板 + 内联页面 ──
 let html = readFileSync(join(ROOT, 'todo-web/index.html'), 'utf8');
 const css = readFileSync(join(ROOT, 'todo-web/style.css'), 'utf8');
 const appjs = readFileSync(join(ROOT, 'todo-web/app.js'), 'utf8');
-const cfg = readFileSync(join(ROOT, 'todo-web/config.js'), 'utf8')
-  .replace(/window\.TODO_API_BASE = '[^']*';/, "window.TODO_API_BASE = '__API_BASE__';"); // 运行时由环境变量替换
-// 函数式替换，避免 $&/$$ 等替换模式歧义
 html = html.replace('<link rel="stylesheet" href="style.css">', () => `<style>\n${css}\n</style>`);
-html = html.replace('<script src="config.js"></script>', () => `<script>\n${cfg}\n</script>`);
+html = html.replace('<script src="config.js"></script>', () => `<script>window.TODO_API_BASE = '__API_BASE__';</script>`);
 html = html.replace('<script src="app.js"></script>', () => `<script>\n${appjs}\n</script>`);
-
-const webOut = `#!/usr/bin/env node
-// todo-web.mjs — 单文件发行版（页面已内联，由 scripts/build.mjs 生成，勿手改）
-// 用法: WEB_PORT=7424 TODO_API_BASE=http://localhost:7423 node todo-web.mjs
-const { createServer } = require('node:http');
-
-const PORT = Number(process.env.WEB_PORT) || 7424;
-const API_BASE = process.env.TODO_API_BASE || 'http://localhost:7423';
-const HTML = ${JSON.stringify(html)};
-
-createServer((req, res) => {
-  const body = HTML.replaceAll('__API_BASE__', API_BASE);
-  res.writeHead(200, {
-    'Content-Type': 'text/html; charset=utf-8',
-    'Content-Length': Buffer.byteLength(body),
-    'Cache-Control': 'no-cache',
-  });
-  res.end(body);
-}).listen(PORT, () => {
-  console.log(\`todo-web serving on http://localhost:\${PORT} (API: \${API_BASE})\`);
-});
-`;
+const webTemplate = readFileSync(join(ROOT, 'todo-web/web-dist-template.js'), 'utf8')
+  .replace(/^\/\/ web-dist-template\.js.*$/m, '// todo-web.mjs — 单文件发行版（由 scripts/build.mjs 生成，勿手改）');
+const webOut = webTemplate.replace("'__HTML_JSON__'", () => JSON.stringify(html));
 writeFileSync(join(DIST, 'todo-web'), webOut);
 
 // ── 4) CLI 复制 ──
