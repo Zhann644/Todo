@@ -123,7 +123,9 @@ function setView(v) {
 // ── 侧栏 ──
 function pageItemHTML(p) {
   const active = p.id === state.pageId ? ' active' : '';
-  const pct = p.stats.total ? Math.round((p.stats.counts['✅'] / p.stats.total) * 100) : 0;
+  // 完成度不含已取消：✅ / (总数 - ❌)；总数仍含已取消
+  const eff = p.stats.total - (p.stats.counts['❌'] || 0);
+  const pct = eff > 0 ? Math.min(100, Math.round((p.stats.counts['✅'] / eff) * 100)) : 0;
   return `<div class="page-item${active}" data-id="${p.id}">
     <div class="pi-title"><span class="t">${esc(p.title)}</span></div>
     <div class="mini"><div class="mini-fill" style="width:${pct}%"></div></div>
