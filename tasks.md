@@ -3,6 +3,7 @@
 > 行格式（v2，沿用原型约定）：`#编号 状态 描述`，状态 ∈ {✅ 🚧 🔲 ❓ ❌}，备注以 ` —— ` 追加。
 > 消费约定：会话恢复只跑 `list`（open 切片）；动手前 `add` 立卡；完成即 `done`；需要全文 `show N`。
 > 旧原型：`~/Chapter/scripts/tasks.sh`（单文件 sed/grep 版，语义参考，CLI 落地后退役）。
+> 本清单已于 2026-10-03 签入本项目 .todo 运行时（系统内为准；此文件为入口记录与导出快照，可用 task import 重新同步）。
 
 ## 00-规范与架构
 #1 ✅ 确定整体架构与技术栈 —— Node≥22 原生 node:http+node:sqlite，零 npm 依赖纯 JS ESM；web 无构建静态页由 server 托管；cli=bash+curl
