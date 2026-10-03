@@ -25,6 +25,11 @@ cli)
     echo "已安装客户端:"
     echo "  $HOME/.local/bin/todo      （CLI，TASKS_SERVER 连 server）"
     echo "  $HOME/.local/bin/todo-web  （Web 服务器，WEB_PORT/TODO_API_BASE 可覆盖）"
+    # 若 todo-web 守护进程在跑，自动重启以加载新页面
+    PIDF="/tmp/todo-web-${WEB_PORT:-7424}.pid"
+    if [ -f "$PIDF" ] && kill -0 "$(cat "$PIDF")" 2>/dev/null; then
+      "$BIN_DIR/todo-web" restart
+    fi
     echo "启动 Web: todo-web   （默认 http://localhost:7424，API 默认 http://localhost:7423）"
     ;;
 
