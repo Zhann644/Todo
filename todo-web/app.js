@@ -189,6 +189,7 @@ function taskHTML(t) {
     </div>
     ${ro ? '' : `<div class="task-actions">
       <button class="btn mini-btn" data-act="note">备注</button>
+      <button class="btn mini-btn" data-act="sec" title="修改分区">分区</button>
       <button class="btn mini-btn icon-btn" data-act="rm" title="删除">${ICONS.x}</button>
     </div>`}
   </div>`;
@@ -252,7 +253,8 @@ function renderArchive() {
 
 // ── 状态菜单 ──
 let menuEl = null;
-function closeMenu() { menuEl?.remove(); menuEl = null; }
+let menuOpener = null;
+function closeMenu() { menuEl?.remove(); menuEl = null; menuOpener = null; }
 
 function openStatusMenu(t, anchor) {
   closeMenu();
@@ -261,15 +263,17 @@ function openStatusMenu(t, anchor) {
   menuEl.innerHTML = Object.entries(STATUS).map(([st, m]) =>
     `<button data-st="${st}"><span class="chip-sym ${m.cls}">${m.icon}</span>${m.label}</button>`).join('');
   document.body.appendChild(menuEl);
+  menuOpener = anchor;
   const r = anchor.getBoundingClientRect();
   menuEl.style.left = Math.min(r.left, innerWidth - 170) + 'px';
   menuEl.style.top = Math.min(r.bottom + 4, innerHeight - 200) + 'px';
   menuEl.addEventListener('click', async (e) => {
-    const st = e.target.closest('button')?.dataset.st;
+    const b = e.target.closest('button');
+    if (!b) return;
+    const st = b.dataset.st;
     closeMenu();
     if (st && st !== t.status) await act(api(`/tasks/${t.id}`, { method: 'PATCH', body: { status: st } }));
   });
-  setTimeout(() => document.addEventListener('click', closeMenu, { once: true }));
 }
 
 // ── 分区下拉框（自绘）──
@@ -361,6 +365,14 @@ function inlineEditDesc(el, t) {
 // ── 事件绑定 ──
 function bind() {
   $$('.ic[data-icon]').forEach((el) => { el.innerHTML = ICONS[el.dataset.icon] || ''; });
+
+  // 全局：点击菜单/打开按钮之外的区域关闭菜单
+  document.addEventListener('click', (e) => {
+    if (!menuEl) return;
+    if (menuEl.contains(e.target)) return;
+    if (menuOpener && (menuOpener === e.target || menuOpener.contains(e.target))) return;
+    closeMenu();
+  });
 
   $('#side-nav').addEventListener('click', (e) => {
     const b = e.target.closest('.side-link');
@@ -477,6 +489,12 @@ function bind() {
     if (btn.dataset.act === 'note') {
       const note = await modal({ title: `备注 — #${t.seq}`, withInput: true, okLabel: '追加备注' });
       if (note) await act(api(`/tasks/${t.id}`, { method: 'PATCH', body: { note } }));
+    }
+    if (btn.dataset.act === 'sec') {
+      const section = await modal({ title: `修改分区 — #${t.seq}`, withInput: true, value: t.section || '', okLabel: '保存' });
+      if (section !== null && section !== (t.section || '')) {
+        await act(api(`/tasks/${t.id}`, { method: 'PATCH', body: { section } }));
+      }
     }
   });
   list.addEventListener('dblclick', (e) => {
