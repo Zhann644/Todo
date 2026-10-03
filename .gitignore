@@ -1,7 +1,8 @@
+.codebuddy/
 data/
 *.db
-*.db-wal
 *.db-shm
+*.db-wal
+dist/
 node_modules/
-.codebuddy/
 .todo/
