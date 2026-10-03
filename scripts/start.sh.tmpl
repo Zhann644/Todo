@@ -1,0 +1,28 @@
+#!/usr/bin/env bash
+# todo-server 启停（自动识别单文件/源码目录；任务数据在 ../pages）
+set -eu
+DIR="$(cd "$(dirname "$0")" && pwd)"
+PORT="${PORT:-7423}"
+PAGES_DIR="${PAGES_DIR:-$DIR/../pages}"
+if [ -f "$DIR/todo-server" ]; then SRV="$DIR/todo-server"; else SRV="$DIR/todo-server/src/index.js"; fi
+PID_FILE="/tmp/todo-server-${PORT}.pid"
+LOG_FILE="/tmp/todo-server-${PORT}.log"
+mkdir -p "$PAGES_DIR"
+
+stop() {
+    [ -f "$PID_FILE" ] && kill "$(cat "$PID_FILE")" 2>/dev/null || true
+    rm -f "$PID_FILE"
+}
+start() {
+    stop; sleep 0.3
+    PORT="$PORT" PAGES_DIR="$PAGES_DIR" nohup node "$SRV" >>"$LOG_FILE" 2>&1 &
+    echo $! >"$PID_FILE"
+    echo "todo-server API http://localhost:$PORT（数据 $PAGES_DIR）"
+}
+
+case "${1:-start}" in
+start) start ;;
+stop) stop; echo "已停止" ;;
+restart) stop; sleep 0.3; start ;;
+*) echo "用法: $0 [start|stop|restart]"; exit 1 ;;
+esac

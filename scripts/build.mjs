@@ -1,10 +1,10 @@
 #!/usr/bin/env node
 // build.mjs — 打包三个单文件发行版到 dist/
 //   dist/todo-server : API server（模块合并为单文件，零依赖）
-//   dist/start.sh        : server 启停脚本（与 todo-server.mjs 一起拖入 .todo/runtime）
+//   dist/start.sh        : server 启停脚本（与 todo-server 一起拖入 .todo/runtime）
 //   dist/todo-web        : Web 静态服务器 + 内联页面（单文件，装任意处）
 //   dist/todo            : CLI（单文件，装任意处）
-import { readFileSync, writeFileSync, mkdirSync, copyFileSync, statSync } from 'node:fs';
+import { readFileSync, writeFileSync, mkdirSync, copyFileSync, statSync, chmodSync } from 'node:fs';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -89,38 +89,10 @@ if (require.main === module) {
 writeFileSync(join(DIST, 'todo-server'), serverOut);
 
 // ── 2) server 启停脚本（仅 API；与 todo-server.mjs 一起拖入 .todo/runtime）──
-const START_SH = `#!/usr/bin/env bash
-# todo-server 启停（与 todo-server.mjs 同目录放置；数据在 ../pages）
-set -eu
-cd "$(dirname "$0")"
-PORT="\${PORT:-7423}"
-PAGES_DIR="\${PAGES_DIR:-$PWD/../pages}"
-mkdir -p "$PAGES_DIR"
-
-stop() {
-    [ -f "$PAGES_DIR/server.pid" ] && kill "$(cat "$PAGES_DIR/server.pid")" 2>/dev/null || true
-    rm -f "$PAGES_DIR/server.pid"
-}
-
-case "\${1:-start}" in
-start)
-    stop; sleep 0.3
-    PORT="$PORT" PAGES_DIR="$PAGES_DIR" nohup node todo-server >>"$PAGES_DIR/server.log" 2>&1 &
-    echo $! >"$PAGES_DIR/server.pid"
-    echo "todo-server API http://localhost:$PORT（数据 $PAGES_DIR）"
-    ;;
-stop)
-    stop; echo "已停止"
-    ;;
-restart)
-    stop; sleep 0.3; "$0" start
-    ;;
-*)
-    echo "用法: $0 [start|stop|restart]"; exit 1
-    ;;
-esac
-`;
-writeFileSync(join(DIST, 'start.sh'), START_SH);
+copyFileSync(join(ROOT, 'scripts/start.sh.tmpl'), join(DIST, 'start.sh'));
+chmodSync(join(DIST, 'start.sh'), 0o755);
+chmodSync(join(DIST, 'todo'), 0o755);
+chmodSync(join(DIST, 'todo-web'), 0o755);;
 
 // ── 3) web 单文件：守护化模板 + 内联页面 ──
 let html = readFileSync(join(ROOT, 'todo-web/index.html'), 'utf8');

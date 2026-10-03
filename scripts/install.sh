@@ -6,7 +6,7 @@
 #   scripts/install.sh dist [目标目录]     部署 server 到项目（默认 ./.todo/runtime）：仅 todo-server + start.sh
 #   scripts/install.sh server [目标目录]   源码目录版部署（同上布局）
 #
-# 布局：server 程序在 <目标>/，数据在 <目标>/../pages（即 .todo/runtime 与 .todo/data）
+# 布局：server 程序在 <目标>/（即 .todo/runtime），任务数据在 .todo/pages/*.md（git 跟踪）
 # 客户端装任意处（如 ~/.local/share/todo/bin），用 TODO_API_BASE / TASKS_SERVER 连接 server
 set -eu
 
@@ -34,12 +34,12 @@ dist)
     mkdir -p "$DEST"
     rm -f "$DEST/todo-web" "$DEST/task" "$DEST/task.js"   # 清理旧布局残留
     cp "$ROOT/dist/todo-server" "$DEST/"
-    cp "$ROOT/dist/start.sh" "$DEST/"
+    cp "$ROOT/scripts/start.sh.tmpl" "$DEST/start.sh"
     chmod +x "$DEST/start.sh"
     echo "已部署 server 到 $DEST"
     echo "  启动: $DEST/start.sh start"
-    echo "  数据: $(dirname "$DEST")/data/"
-    echo "  提醒: 将 .todo/ 加入项目 .gitignore"
+    echo "  数据: $(dirname "$DEST")/pages/"
+    echo "  提醒: 将 .todo/runtime/ 与 .todo/data/ 加入项目 .gitignore"
     echo "  客户端(Web/CLI)不在 runtime —— 用 scripts/install.sh cli 安装到任意机器"
     ;;
 
@@ -49,41 +49,11 @@ server)
     rm -rf "$DEST/todo-server" "$DEST/todo-web"
     cp -r "$ROOT/todo-server" "$DEST/"
     rm -rf "$DEST/todo-server/test"
-    SRV="todo-server/src/index.js"
-    cat > "$DEST/start.sh" <<RUNNER
-#!/usr/bin/env bash
-# 生成的启停脚本（源码目录版）
-set -eu
-cd "\$(dirname "\$0")"
-PORT="\${PORT:-7423}"
-PAGES_DIR="\${PAGES_DIR:-\$PWD/../pages}"
-mkdir -p "\$PAGES_DIR"
-stop() {
-    [ -f "\$PAGES_DIR/server.pid" ] && kill "\$(cat "\$PAGES_DIR/server.pid")" 2>/dev/null || true
-    rm -f "\$PAGES_DIR/server.pid"
-}
-case "\${1:-start}" in
-start)
-    stop; sleep 0.3
-    PORT="\$PORT" PAGES_DIR="\$PAGES_DIR" nohup node $SRV >>"\$PAGES_DIR/server.log" 2>&1 &
-    echo \$! >"\$PAGES_DIR/server.pid"
-    echo "todo-server API http://localhost:\$PORT（数据 \$PAGES_DIR）"
-    ;;
-stop)
-    stop; echo "已停止"
-    ;;
-restart)
-    stop; sleep 0.3; "\$0" start
-    ;;
-*)
-    echo "用法: \$0 [start|stop|restart]"; exit 1
-    ;;
-esac
-RUNNER
+    cp "$ROOT/scripts/start.sh.tmpl" "$DEST/start.sh"
     chmod +x "$DEST/start.sh"
     echo "已部署到 $DEST（源码目录版）"
     echo "  启动: $DEST/start.sh start"
-    echo "  数据: $(dirname "$DEST")/data/"
+    echo "  数据: $(dirname "$DEST")/pages/"
     ;;
 
 *)
