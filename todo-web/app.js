@@ -157,6 +157,7 @@ function renderHeader() {
   $('#page-badge').textContent = archived ? '已封存 · 只读' : '打开';
   $('#page-badge').className = 'badge ' + (archived ? 'badge-archived' : 'badge-open');
   $('#btn-archive-page').style.display = archived ? 'none' : '';
+  $('#btn-unarchive-page').style.display = archived ? '' : 'none';
   $('#add-bar').style.display = archived ? 'none' : '';
   $('#page-progress').innerHTML = segBarHTML(p.stats.counts, p.stats.total);
   $('#progress-legend').innerHTML = legendHTML(p.stats.counts);
@@ -238,6 +239,7 @@ function renderArchive() {
         <div class="progress-legend">${legendHTML(p.stats.counts)}</div>
         <div class="card-actions">
           <button class="btn mini-btn shown" data-open="${p.id}">${ICONS.eye}查看内容</button>
+          <button class="btn mini-btn shown" data-unarchive="${p.id}">恢复此页</button>
         </div>
       </div>`).join('')
     : '<div class="empty">（暂无归档页）</div>';
@@ -370,9 +372,19 @@ function bind() {
     if (card) { setPage(Number(card.dataset.id)); setView('board'); refresh(); }
   });
 
-  $('#archive-cards').addEventListener('click', (e) => {
-    const b = e.target.closest('[data-open]');
-    if (b) { setPage(Number(b.dataset.open)); setView('board'); refresh(); }
+  $('#archive-cards').addEventListener('click', async (e) => {
+    const openBtn = e.target.closest('[data-open]');
+    if (openBtn) { setPage(Number(openBtn.dataset.open)); setView('board'); refresh(); return; }
+    const resBtn = e.target.closest('[data-unarchive]');
+    if (resBtn) {
+      const id = Number(resBtn.dataset.unarchive);
+      const p = state.pages.find((x) => x.id === id);
+      const ok = await modal({
+        title: '恢复此页', okLabel: '恢复',
+        text: `将「${p.title}」恢复为可编辑的打开页。`,
+      });
+      if (ok) await act(api(`/pages/${id}/unarchive`, { method: 'POST' }));
+    }
   });
 
   $('#btn-new-page').onclick = async () => {
@@ -391,9 +403,19 @@ function bind() {
     const p = currentPage();
     const ok = await modal({
       title: '归档此页', danger: true, okLabel: '归档',
-      text: `将「${p.title}」封存为只读。归档后该页不可再修改（v1 不可恢复）。`,
+      text: `将「${p.title}」封存为只读。误归档可随时在归档区恢复。`,
     });
     if (ok) await act(api(`/pages/${p.id}/archive`, { method: 'POST' }));
+  };
+
+  // 恢复页（看板只读态）
+  $('#btn-unarchive-page').onclick = async () => {
+    const p = currentPage();
+    const ok = await modal({
+      title: '恢复此页', okLabel: '恢复',
+      text: `将「${p.title}」恢复为可编辑的打开页。`,
+    });
+    if (ok) await act(api(`/pages/${p.id}/unarchive`, { method: 'POST' }));
   };
 
   $('#page-title').ondblclick = async () => {

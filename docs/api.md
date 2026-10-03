@@ -25,7 +25,11 @@ Base URL: `http://<host>:7423/api`
 单页详情（含 stats）。
 
 ### POST /pages/:id/archive
-归档页：`status → archived`，记 `archived_at`。**不可逆（v1 不提供恢复）。**
+归档页：`status → archived`，记 `archived_at`。
+归档后该页所有任务写操作返回 409。
+
+### POST /pages/:id/unarchive
+恢复归档页：`status → open`，清空 `archived_at`。未归档页调用返回 409。
 归档后该页所有任务写操作返回 409。
 
 ### PATCH /pages/:id
@@ -84,6 +88,7 @@ Agent 会话恢复切片：所有 **open 页** 的 open 任务，按页分组；
 | `task page use <id>` | GET /api/pages/:id + 本地 pin |
 | `task page rename <id> <标题>` | PATCH /api/pages/:id |
 | `task page archive <id>` | POST /api/pages/:id/archive |
+| `task page unarchive <id>` | POST /api/pages/:id/unarchive |
 | `task list [open\|all\|状态符\|关键词]` | GET /api/pages/:id/tasks?filter=…（关键词为本地过滤） |
 | `task add [-s 分区] <描述...>` | POST /api/pages/:id/tasks |
 | `task show <n>` | GET /api/pages/:id/tasks?filter=all 本地按 seq 定位 |
@@ -91,5 +96,7 @@ Agent 会话恢复切片：所有 **open 页** 的 open 任务，按页分组；
 | `task rm <n>` | DELETE /api/tasks/:id |
 | `task open` | GET /api/open |
 | `task stats [all]` | GET /api/stats[?include=archived] |
+| `task export [页id] [文件]` | GET 组合（页详情+全任务），渲染 v2 行格式输出 |
+| `task import <文件>` | POST /api/pages + 逐条 POST/PATCH（状态/备注/分区原样保留） |
 
 服务启停：`scripts/start.sh [start|stop|restart|status]`（启动前自动清理端口残留进程）。

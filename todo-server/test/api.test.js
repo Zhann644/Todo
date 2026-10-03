@@ -48,7 +48,23 @@ test('页生命周期：新建 → 改标题 → 归档 → 归档页拒绝写',
     });
     assert.equal(r.status, 409);
 
-    // 默认列表不含归档页，include=archived 才有
+    // 恢复（unarchive，#22 防误触）：回到 open、时间戳清空、可再次写入
+    r = await fetch(`${base}/api/pages/${page.id}/unarchive`, { method: 'POST' });
+    const up = await r.json();
+    assert.equal(up.status, 'open');
+    assert.equal(up.archived_at, null);
+    r = await fetch(`${base}/api/pages/${page.id}/tasks`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ desc: '恢复后可写' }),
+    });
+    assert.equal(r.status, 201);
+    // 未归档页恢复 → 409
+    r = await fetch(`${base}/api/pages/${page.id}/unarchive`, { method: 'POST' });
+    assert.equal(r.status, 409);
+
+    // 再归档：默认列表不含归档页，include=archived 才有
+    await fetch(`${base}/api/pages/${page.id}/archive`, { method: 'POST' });
     r = await fetch(`${base}/api/pages`);
     assert.equal((await r.json()).length, 0);
     r = await fetch(`${base}/api/pages?include=archived`);

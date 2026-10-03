@@ -79,4 +79,12 @@ export function register(router, db) {
     );
     return shapePage(db.prepare('SELECT * FROM pages WHERE id = ?').get(page.id));
   });
+
+  // 恢复归档页（#22：防误触归档/重新拾起旧页）
+  router.add('POST', '/api/pages/:id/unarchive', ({ params }) => {
+    const page = getPageRow(db, params.id);
+    if (page.status !== 'archived') throw new HttpError(409, '页未归档，无需恢复');
+    db.prepare("UPDATE pages SET status = 'open', archived_at = NULL WHERE id = ?").run(page.id);
+    return shapePage(db.prepare('SELECT * FROM pages WHERE id = ?').get(page.id));
+  });
 }

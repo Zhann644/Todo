@@ -8,6 +8,10 @@
 //   task page use <id>            切换当前页
 //   task page rename <id> <标题>   改页标题
 //   task page archive <id>        归档页（封存，只读不可动）
+//   task page unarchive <id>      恢复归档页
+//
+//   task export [页id] [文件]      导出 v2 行格式（缺省当前页；给文件名则写文件，否则打印）
+//   task import <文件>            导入 v2 行格式为新页（状态/备注/分区原样保留）
 //
 //   task list [open|all|状态符|关键词]   列任务（默认 open = 🚧🔲❓；分区作标题行分组）
 //   task add [-s 分区] <描述...>         立卡（🔲）
@@ -180,6 +184,13 @@ if (!cmd || cmd === 'help' || cmd === '-h' || cmd === '--help') {
           const p = await api('POST', `/api/pages/${id}/archive`);
           return console.log(`#${p.id} [${p.status}] ${p.title}（封存，只读）`);
         }
+        if (p0 === 'unarchive') {
+          const id = Number(rest[1]);
+          if (!id) usageExit('page unarchive <id>');
+          const p = await api('POST', `/api/pages/${id}/unarchive`);
+          pinPage(id);
+          return console.log(`#${p.id} [${p.status}] ${p.title}（已恢复为可编辑）`);
+        }
         usageExit(`未知子命令 'page ${p0}'`);
         break;
       }
@@ -294,6 +305,60 @@ if (!cmd || cmd === 'help' || cmd === '-h' || cmd === '--help') {
           );
         }
         return;
+      }
+
+      // ── 数据货币：v2 行格式导入/导出 ──
+      case 'export': {
+        const pid = rest[0] && Number(rest[0]) ? Number(rest[0]) : await currentPage();
+        const page = await api('GET', `/api/pages/${pid}`);
+        const tasks = await api('GET', `/api/pages/${pid}/tasks?filter=all`);
+        const lines = [`# ${page.title}`, ''];
+        let last;
+        for (const t of tasks) {
+          if (t.section !== last) {
+            lines.push(`## ${t.section ?? ''}`);
+            last = t.section;
+          }
+          lines.push(t.line);
+        }
+        const out = lines.join('\n') + '\n';
+        if (rest[1]) {
+          writeFileSync(rest[1], out);
+          return console.log(`已导出 ${tasks.length} 项 → ${rest[1]}`);
+        }
+        return process.stdout.write(out);
+      }
+
+      case 'import': {
+        const file = rest[0];
+        if (!file) usageExit('import <文件>');
+        const text = readFileSync(file, 'utf8');
+        const title =
+          (text.match(/^# (.+)$/m) || [])[1]?.trim() ||
+          file.split(/[\\/]/).pop().replace(/\.\w+$/, '');
+        const page = await api('POST', '/api/pages', { title });
+        let section = null;
+        let n = 0;
+        for (const raw of text.split('\n')) {
+          const s = raw.trim();
+          if (s.startsWith('## ')) {
+            section = s.slice(3).trim() || null;
+            continue;
+          }
+          const m = s.match(/^#(\d+) (✅|🚧|🔲|❓|❌) (.+)$/);
+          if (!m) continue;
+          const i = m[3].indexOf(' —— ');
+          const desc = (i >= 0 ? m[3].slice(0, i) : m[3]).trim();
+          const note = i >= 0 ? m[3].slice(i + 4).trim() : '';
+          if (!desc) continue;
+          const t = await api('POST', `/api/pages/${page.id}/tasks`, { desc, section });
+          if (m[2] !== '🔲' || note) {
+            await api('PATCH', `/api/tasks/${t.id}`, { status: m[2], ...(note && { note }) });
+          }
+          n++;
+        }
+        pinPage(page.id);
+        return console.log(`已导入 ${n} 项 → #${page.id} ${page.title}（已设为当前页）`);
       }
 
       default:

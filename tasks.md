@@ -29,7 +29,7 @@
 #13 ✅ todo-web 骨架与页面框架 —— vanilla HTML/CSS/JS 无构建，Win10 浅色风（矩形/1px 描边/Segoe UI）
 #14 ✅ 任务看板/列表：状态筛选 Tab（带计数）、分区分组、分段进度条 + 图例
 #20 ✅ 多页导航与页管理 UI：侧栏页列表（迷你进度条）、新建/重命名/归档页、归档区只读展示
-#22 🔲 评估归档页恢复（unarchive）需求：v1 默认封存不可动
+#22 ✅ 归档页恢复（unarchive）——用户确认必要（防误触/重拾旧页）：POST /api/pages/:id/unarchive + cli page unarchive + Web 看板/归档区恢复按钮
 #15 ✅ 任务编辑、状态流转与备注交互：状态菜单、双击行内编辑、备注追加弹窗、删除确认
 
 ## 04-迁移与部署
@@ -41,7 +41,7 @@
 ## 05-便携与嵌入（server 可执行文件拖入 .todo/runtime 即用，客户端装任意处）
 #25 ❌ CLI 本地模式——取消：不要本地模式（违背人机协同初衷），server 永远在，客户端纯连接
 #26 🔲 server 库化补丁：BASE_PATH 子路径挂载（/api/* 与静态资源支持前缀），文档化各框架接入胶水
-#27 🔲 tasks.md 行格式导入/导出（task export > tasks.md / task import，v2 格式作为跨工具数据货币）
+#27 ✅ 行格式导入/导出——task export [页id] [文件] / task import <文件>，v2 行格式（`# 标题`+`## 分区`+`#N 状态 描述 —— 备注`）为跨工具数据货币，导入原样保留状态/备注/分区
 #28 ✅ 独立简单 web 静态服务器 todo-web/serve.js（web 与 API 分机部署；弃用"内联单文件"方案）
-#29 🔲 安装脚本：server 放项目 .todo/runtime；CLI 放 ~/.local/share/todo/bin 并软链 ~/.local/bin（TASKS_SERVER 连接）；web 文件放任意静态机
+#29 ✅ 安装脚本 scripts/install.sh：cli→~/.local/share/todo/bin+软链 ~/.local/bin；server→部署到项目 .todo/runtime 并生成 start.sh（start/stop/restart）
 #30 ✅ server CORS 支持：CORS_ORIGIN 环境变量（'*' 或来源白名单）+ OPTIONS 预检；web 端 config.js 配置 API 绝对地址
