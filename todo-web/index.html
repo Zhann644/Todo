@@ -34,6 +34,7 @@
       <div class="page-title-row">
         <h1 id="page-title" title="双击重命名"></h1>
         <span id="page-badge" class="badge"></span>
+        <span id="page-blocked" class="badge badge-blocked" style="display:none"></span>
         <div class="spacer"></div>
         <button id="btn-unarchive-page" class="btn" style="display:none">恢复此页</button>
         <button id="btn-archive-page" class="btn">归档此页</button>
@@ -79,6 +80,19 @@
       <button type="button" id="modal-cancel" class="btn">取消</button>
       <button type="submit" id="modal-ok" class="btn btn-accent">确定</button>
     </div>
+  </form>
+</dialog>
+
+<dialog id="comments-modal">
+  <div class="comments-head">
+    <h2 id="comments-title">留言</h2>
+    <button type="button" id="comments-close" class="btn mini-btn shown">关闭</button>
+  </div>
+  <div id="comments-list" class="comments-list"></div>
+  <form id="comment-form" class="comment-form">
+    <input id="comment-author" class="input" placeholder="作者" autocomplete="off">
+    <input id="comment-body" class="input grow" placeholder="写一条留言，回车添加" autocomplete="off">
+    <button type="submit" class="btn btn-accent">添加</button>
   </form>
 </dialog>
 

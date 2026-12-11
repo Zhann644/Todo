@@ -20,6 +20,9 @@ const ICONS = {
   board:  I('<rect x="2.5" y="2.5" width="11" height="11" fill="none" stroke="currentColor" stroke-width="1.4"/><path d="M6 2.5v11" stroke="currentColor" stroke-width="1.4"/>'),
   stats:  I('<path d="M3 13V7M8 13V3M13 13v-4" stroke="currentColor" stroke-width="1.8" fill="none"/>'),
   arch:   I('<path d="M2.5 5.5h11v2h-11zM3.5 7.5v6h9v-6M6.5 10h3" fill="none" stroke="currentColor" stroke-width="1.4"/>'),
+  dep:    I('<path d="M4 4.5h4.5a2 2 0 012 2v5M10.5 4.5a1.5 1.5 0 103 0 1.5 1.5 0 00-3 0zM7 12.5a1.5 1.5 0 103 0 1.5 1.5 0 00-3 0z" fill="none" stroke="currentColor" stroke-width="1.3"/>'),
+  sub:    I('<path d="M3 4h4v3.5H3zM9 9h4v3.5H9zM5 7.5v2h4" fill="none" stroke="currentColor" stroke-width="1.3"/>'),
+  comment:I('<path d="M2.5 3.5h11v7h-6l-3 2.5v-2.5h-2z" fill="none" stroke="currentColor" stroke-width="1.3"/>'),
 };
 const STATUS = {
   '✅': { label: '已完成', cls: 'done', icon: ICONS.check },
@@ -30,6 +33,7 @@ const STATUS = {
 };
 const TABS = [
   { key: 'all', label: '全部' },
+  { key: 'blocked', label: '阻塞' },
   ...Object.entries(STATUS).map(([key, m]) => ({ key, label: m.label })),
 ];
 
@@ -39,16 +43,37 @@ const state = {
   pageId: null,
   tasks: [],
   filter: localStorage.getItem('todo.filter') || 'all',
+  collapsedSections: new Set(),
 };
 // 变更检测：数据没变就不重渲染（避免轮询重放动画）
 let pagesKey = '';
 let tasksKey = '';
+let commentsTask = null;
+
+const OPEN_STATUSES = ['🚧', '🔲', '❓'];
+const isOpenStatus = (st) => OPEN_STATUSES.includes(st);
 
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (m) =>
   ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[m]));
 
 const currentPage = () => state.pages.find((p) => p.id === state.pageId);
 const isReadOnly = () => currentPage()?.status === 'archived';
+
+// 分组折叠状态按页持久化（不进入后端数据）
+function collapsedKey(id = state.pageId) {
+  return `todo.collapsed.${id ?? 'none'}`;
+}
+function loadCollapsed() {
+  try {
+    const v = JSON.parse(localStorage.getItem(collapsedKey()) || '[]');
+    state.collapsedSections = new Set(Array.isArray(v) ? v : []);
+  } catch {
+    state.collapsedSections = new Set();
+  }
+}
+function saveCollapsed() {
+  localStorage.setItem(collapsedKey(), JSON.stringify([...state.collapsedSections]));
+}
 
 async function api(path, opts = {}) {
   const res = await fetch(API_BASE + '/api' + path, {
@@ -98,7 +123,12 @@ async function loadTasks() {
 }
 
 function setPage(id, { save = true } = {}) {
-  state.pageId = id;
+  if (id !== state.pageId) {
+    state.pageId = id;
+    state.tasks = [];
+    tasksKey = '';
+    loadCollapsed();
+  }
   if (save) {
     localStorage.setItem('todo.pageId', id ?? '');
     history.replaceState(null, '', id ? `#p${id}` : '#');
@@ -129,7 +159,7 @@ function pageItemHTML(p) {
   return `<div class="page-item${active}" data-id="${p.id}">
     <div class="pi-title"><span class="t">${esc(p.title)}</span></div>
     <div class="mini"><div class="mini-fill" style="width:${pct}%"></div></div>
-    <div class="pi-meta">总 ${p.stats.total} · 待办 ${p.stats.open}</div>
+    <div class="pi-meta">总 ${p.stats.total} · 待办 ${p.stats.open} · 阻塞 ${p.stats.blocked || 0}</div>
   </div>`;
 }
 
@@ -161,6 +191,9 @@ function renderHeader() {
   const archived = p.status === 'archived';
   $('#page-badge').textContent = archived ? '已封存 · 只读' : '打开';
   $('#page-badge').className = 'badge ' + (archived ? 'badge-archived' : 'badge-open');
+  const blocked = p.stats.blocked || 0;
+  $('#page-blocked').style.display = blocked ? '' : 'none';
+  $('#page-blocked').textContent = blocked ? `阻塞 ${blocked}` : '';
   $('#btn-archive-page').style.display = archived ? 'none' : '';
   $('#btn-unarchive-page').style.display = archived ? '' : 'none';
   $('#add-bar').style.display = archived ? 'none' : '';
@@ -169,7 +202,10 @@ function renderHeader() {
 }
 
 function renderTabs() {
-  const counts = { all: state.tasks.length };
+  const counts = {
+    all: state.tasks.length,
+    blocked: state.tasks.filter((t) => t.blocked && isOpenStatus(t.status)).length,
+  };
   for (const st of Object.keys(STATUS)) counts[st] = state.tasks.filter((t) => t.status === st).length;
   $('#filter-tabs').innerHTML = TABS.map((tb) =>
     `<button class="tab${tb.key === state.filter ? ' active' : ''}" data-f="${tb.key}">${tb.label}<span class="count">${counts[tb.key] ?? 0}</span></button>`
@@ -177,19 +213,110 @@ function renderTabs() {
 }
 
 // ── 看板 ──
-function taskHTML(t) {
+// 同组内按父子关系排成树；父不在本组时作为根（用「父 #n」标签标出）
+function treeRows(items) {
+  const seqs = new Set(items.map((t) => t.seq));
+  const children = new Map();
+  for (const t of items) {
+    if (t.parent != null && t.parent !== t.seq && seqs.has(t.parent)) {
+      if (!children.has(t.parent)) children.set(t.parent, []);
+      children.get(t.parent).push(t);
+    }
+  }
+  for (const arr of children.values()) arr.sort((a, b) => a.seq - b.seq);
+  const roots = items
+    .filter((t) => !(t.parent != null && t.parent !== t.seq && seqs.has(t.parent)))
+    .sort((a, b) => a.seq - b.seq);
+  const rows = [];
+  const seen = new Set();
+  const walk = (t, depth) => {
+    if (seen.has(t.seq)) return;
+    seen.add(t.seq);
+    rows.push({ t, depth });
+    for (const child of children.get(t.seq) || []) walk(child, depth + 1);
+  };
+  for (const root of roots) walk(root, 0);
+  for (const t of items) if (!seen.has(t.seq)) walk(t, 0); // 容忍手工文件里的环
+  return rows;
+}
+
+function parseDepsInput(value) {
+  const out = [];
+  for (const part of String(value).split(/[,\s]+/)) {
+    const raw = part.trim();
+    if (!raw) continue;
+    const n = Number(raw);
+    if (!Number.isInteger(n) || n <= 0) throw new Error(`无效任务编号 '${raw}'`);
+    out.push(n);
+  }
+  return out;
+}
+
+// 点「父 #n」时定位到父任务；当前筛选看不到就切回全部
+function gotoTask(seq) {
+  let el = document.querySelector(`.task[data-seq="${seq}"]`);
+  if (!el && state.filter !== 'all') {
+    state.filter = 'all';
+    localStorage.setItem('todo.filter', state.filter);
+    renderTabs();
+    renderTasks();
+    el = document.querySelector(`.task[data-seq="${seq}"]`);
+  }
+  if (!el) return toast(`当前页找不到 #${seq}`, true);
+  el.scrollIntoView({ block: 'center', behavior: 'smooth' });
+  el.classList.add('flash');
+  setTimeout(() => el.classList.remove('flash'), 1200);
+}
+
+function taskTags(t, ro) {
+  const tags = [`<span class="tag">#${t.seq}</span>`];
+  if (t.section) tags.push(`<span class="tag">${esc(t.section)}</span>`);
+  if (t.parent != null) {
+    tags.push(
+      `<button class="tag tag-link" data-act="goto" data-seq="${t.parent}" title="定位父任务">父 #${t.parent}</button>`,
+    );
+  }
+  if (t.children.length) tags.push(`<span class="tag">子任务 ${t.children.length}</span>`);
+  if (t.deps.length) {
+    const label = `依赖 ${t.deps.map((s) => `#${s}`).join(',')}`;
+    tags.push(
+      ro
+        ? `<span class="tag">${label}</span>`
+        : `<button class="tag" data-act="deps" title="编辑依赖">${label}</button>`,
+    );
+  }
+  if (t.blocked && isOpenStatus(t.status)) {
+    tags.push(
+      `<span class="tag tag-blocked" title="等待依赖完成">阻塞 ← ${t.blocked_by.map((s) => `#${s}`).join(',')}</span>`,
+    );
+  }
+  if (t.comment_count) {
+    tags.push(
+      `<button class="tag tag-comment" data-act="comments" title="查看/添加留言">留言 ${t.comment_count}</button>`,
+    );
+  }
+  return tags.join('');
+}
+
+function taskHTML(t, depth = 0) {
   const st = STATUS[t.status];
   const ro = isReadOnly();
-  return `<div class="task ${st.cls}" data-id="${t.id}">
-    <button class="status-chip ${st.cls}" data-act="menu" title="${st.label}，点击更改">${st.icon}</button>
+  const blocked = t.blocked && isOpenStatus(t.status);
+  return `<div class="task ${st.cls}${blocked ? ' blocked' : ''}" data-id="${t.id}" data-seq="${t.seq}" style="--depth:${depth}">
+    ${ro
+      ? `<span class="status-chip ${st.cls}" title="${st.label}">${st.icon}</span>`
+      : `<button class="status-chip ${st.cls}" data-act="menu" title="${st.label}，点击更改">${st.icon}</button>`}
     <div class="task-body">
       <div class="desc" title="双击编辑">${esc(t.desc)}</div>
       ${t.note ? `<div class="note"><span class="note-tag">备注</span>${esc(t.note)}</div>` : ''}
-      <div class="meta">#${t.seq}${t.section ? ' · ' + esc(t.section) : ''}</div>
+      <div class="badges">${taskTags(t, ro)}</div>
     </div>
     ${ro ? '' : `<div class="task-actions">
+      <button class="btn mini-btn" data-act="sub" title="新建子任务">${ICONS.sub}子任务</button>
+      <button class="btn mini-btn" data-act="deps" title="编辑依赖">${ICONS.dep}依赖</button>
+      <button class="btn mini-btn" data-act="comments" title="留言">${ICONS.comment}留言${t.comment_count ? ` ${t.comment_count}` : ''}</button>
       <button class="btn mini-btn" data-act="note">备注</button>
-      <button class="btn mini-btn" data-act="sec" title="修改分区">分区</button>
+      <button class="btn mini-btn" data-act="sec" title="修改分组">分组</button>
       <button class="btn mini-btn icon-btn" data-act="rm" title="删除">${ICONS.x}</button>
     </div>`}
   </div>`;
@@ -201,18 +328,39 @@ function renderTasks() {
     list.innerHTML = '<div class="empty">← 从左侧选择一张页，或新建一张</div>';
     return;
   }
-  const filtered = state.filter === 'all' ? state.tasks : state.tasks.filter((t) => t.status === state.filter);
-  if (!filtered.length) { list.innerHTML = '<div class="empty">（无任务）</div>'; return; }
+  const filtered =
+    state.filter === 'all'
+      ? state.tasks
+      : state.filter === 'blocked'
+        ? state.tasks.filter((t) => t.blocked && isOpenStatus(t.status))
+        : state.tasks.filter((t) => t.status === state.filter);
+  if (!filtered.length) {
+    list.innerHTML = `<div class="empty">${state.filter === 'blocked' ? '（无阻塞任务）' : '（无任务）'}</div>`;
+    return;
+  }
   const groups = new Map(); // 分区分组，保持首次出现顺序
   for (const t of filtered) {
     const k = t.section || '';
     if (!groups.has(k)) groups.set(k, []);
     groups.get(k).push(t);
   }
+  const ro = isReadOnly();
   let html = '';
   for (const [sec, items] of groups) {
-    html += `<div class="section-header">${esc(sec || '未分区')}<span class="sec-count">${items.length}</span></div>`;
-    for (const t of items) html += taskHTML(t);
+    const open = items.filter((t) => isOpenStatus(t.status)).length;
+    const done = items.filter((t) => t.status === '✅').length;
+    const blocked = items.filter((t) => t.blocked && isOpenStatus(t.status)).length;
+    const collapsed = state.collapsedSections.has(sec);
+    html += `<div class="section-header${collapsed ? ' collapsed' : ''}" data-sec="${esc(sec)}" data-act="toggle-sec">
+      <button class="sec-toggle" data-act="toggle-sec" data-sec="${esc(sec)}" title="${collapsed ? '展开' : '折叠'}">${ICONS.chev}</button>
+      <span class="sec-name">${esc(sec || '未分区')}</span>
+      <span class="sec-count">${items.length} 项</span>
+      <span class="sec-meta">待办 ${open} · 完成 ${done} · 阻塞 ${blocked}</span>
+      ${ro ? '' : `<button class="btn mini-btn sec-add" data-act="add-sec" data-sec="${esc(sec)}" title="在此分组新建任务">${ICONS.plus}添加</button>`}
+    </div>`;
+    if (!collapsed) {
+      for (const { t, depth } of treeRows(items)) html += taskHTML(t, depth);
+    }
   }
   list.innerHTML = html;
 }
@@ -224,7 +372,7 @@ function renderStats() {
     ? open.map((p) => `<div class="card stat-card" data-id="${p.id}">
         <div class="stat-head">
           <span class="stat-title">${esc(p.title)}</span>
-          <span class="stat-total">共 ${p.stats.total} 项 · 待办 ${p.stats.open}</span>
+          <span class="stat-total">共 ${p.stats.total} 项 · 待办 ${p.stats.open} · 阻塞 ${p.stats.blocked || 0}</span>
         </div>
         <div class="progress big">${segBarHTML(p.stats.counts, p.stats.total)}</div>
         <div class="progress-legend">${legendHTML(p.stats.counts)}</div>
@@ -307,7 +455,7 @@ function modal({ title, text = '', withInput = false, value = '', okLabel = '确
     $('#modal-cancel').onclick = () => done(null);
     $('#modal-form').onsubmit = (e) => {
       e.preventDefault();
-      if (withInput && !inp.value.trim()) return;
+      if (withInput && !inp.value.trim() && !allowEmpty) return;
       done(withInput ? inp.value.trim() : true);
     };
     d.onclick = (e) => { if (e.target === d) done(null); };
@@ -360,6 +508,49 @@ function inlineEditDesc(el, t) {
     if (e.key === 'Escape') { done = true; renderTasks(); }
   };
   input.onblur = commit;
+}
+
+// ── 留言弹窗 ──
+function fmtTime(iso) {
+  return String(iso || '').replace('T', ' ').slice(0, 16);
+}
+
+async function loadComments() {
+  if (!commentsTask) return;
+  const list = $('#comments-list');
+  let comments;
+  try {
+    comments = await api(`/tasks/${commentsTask.id}/comments`);
+  } catch (e) {
+    list.innerHTML = `<div class="empty small">${esc(e.message)}</div>`;
+    return;
+  }
+  if (!comments.length) {
+    list.innerHTML = '<div class="empty small">（暂无留言）</div>';
+    return;
+  }
+  const ro = isReadOnly();
+  list.innerHTML = comments.map((c) => `<div class="comment">
+    <div class="comment-head">
+      <span class="comment-author">${esc(c.author)}</span>
+      <span class="comment-time">${esc(fmtTime(c.created_at))}</span>
+      ${ro ? '' : `<button class="btn mini-btn shown" data-act="del-comment" data-cid="${esc(c.id)}">删除</button>`}
+    </div>
+    <div class="comment-body">${esc(c.body)}</div>
+  </div>`).join('');
+}
+
+async function openComments(t) {
+  commentsTask = t;
+  $('#comments-title').textContent = `留言 — #${t.seq} ${t.desc}`;
+  $('#comment-form').style.display = isReadOnly() ? 'none' : '';
+  $('#comments-list').innerHTML = '<div class="empty small">加载中…</div>';
+  $('#comment-author').value = localStorage.getItem('todo.author') || 'user';
+  $('#comment-body').value = '';
+  const dlg = $('#comments-modal');
+  if (!dlg.open) dlg.showModal();
+  await loadComments();
+  if (!isReadOnly()) $('#comment-body').focus();
 }
 
 // ── 事件绑定 ──
@@ -475,25 +666,81 @@ function bind() {
   list.addEventListener('click', async (e) => {
     const btn = e.target.closest('[data-act]');
     if (!btn) return;
-    const id = btn.closest('.task').dataset.id;
+    const action = btn.dataset.act;
+
+    // 分组头：折叠 / 在该组新建
+    if (action === 'toggle-sec') {
+      const sec = btn.dataset.sec || '';
+      if (state.collapsedSections.has(sec)) state.collapsedSections.delete(sec);
+      else state.collapsedSections.add(sec);
+      saveCollapsed();
+      renderTasks();
+      return;
+    }
+    if (action === 'add-sec') {
+      const sec = btn.dataset.sec || '';
+      if (state.collapsedSections.has(sec)) {
+        state.collapsedSections.delete(sec);
+        saveCollapsed();
+        renderTasks();
+      }
+      $('#input-section').value = sec;
+      const input = $('#input-desc');
+      input.focus();
+      input.scrollIntoView({ block: 'nearest' });
+      return;
+    }
+
+    const card = btn.closest('.task');
+    if (!card) return;
+    const id = card.dataset.id;
     const t = state.tasks.find((x) => x.id === id);
     if (!t) return;
-    if (btn.dataset.act === 'menu') return openStatusMenu(t, btn);
-    if (btn.dataset.act === 'rm') {
+
+    if (action === 'goto') return gotoTask(Number(btn.dataset.seq));
+    if (action === 'menu') return openStatusMenu(t, btn);
+    if (action === 'comments') return openComments(t);
+    if (action === 'sub') {
+      const desc = await modal({ title: `新建子任务 — #${t.seq}`, withInput: true, okLabel: '创建' });
+      if (desc) await act(api(`/pages/${t.page_id}/tasks`, { method: 'POST', body: { desc, parent: t.seq } }));
+      return;
+    }
+    if (action === 'deps') {
+      const value = await modal({
+        title: `编辑依赖 — #${t.seq}`,
+        text: '输入被依赖的任务编号，逗号或空格分隔；留空表示无依赖。',
+        withInput: true,
+        value: t.deps.join(','),
+        okLabel: '保存',
+        allowEmpty: true,
+      });
+      if (value === null) return;
+      let deps;
+      try {
+        deps = parseDepsInput(value);
+      } catch (err) {
+        return toast(err.message, true);
+      }
+      await act(api(`/tasks/${t.id}`, { method: 'PATCH', body: { deps } }));
+      return;
+    }
+    if (action === 'rm') {
       const ok = await modal({
         title: '删除任务', danger: true, okLabel: '删除',
         text: `删除 #${t.seq} ${t.desc}？此操作不可撤销。`,
       });
       if (ok) await act(api(`/tasks/${t.id}`, { method: 'DELETE' }));
+      return;
     }
-    if (btn.dataset.act === 'note') {
+    if (action === 'note') {
       const note = await modal({ title: `编辑备注 — #${t.seq}`, withInput: true, value: t.note || '', okLabel: '保存', allowEmpty: true });
       if (note !== null && note !== (t.note || '')) {
         await act(api(`/tasks/${t.id}`, { method: 'PATCH', body: { noteSet: note } }));
       }
+      return;
     }
-    if (btn.dataset.act === 'sec') {
-      const section = await modal({ title: `修改分区 — #${t.seq}`, withInput: true, value: t.section || '', okLabel: '保存' });
+    if (action === 'sec') {
+      const section = await modal({ title: `修改分组 — #${t.seq}`, withInput: true, value: t.section || '', okLabel: '保存', allowEmpty: true });
       if (section !== null && section !== (t.section || '')) {
         await act(api(`/tasks/${t.id}`, { method: 'PATCH', body: { section } }));
       }
@@ -505,6 +752,45 @@ function bind() {
     const id = el.closest('.task').dataset.id;
     const t = state.tasks.find((x) => x.id === id);
     if (t) inlineEditDesc(el, t);
+  });
+
+  // ── 留言弹窗 ──
+  const commentsModal = $('#comments-modal');
+  $('#comments-close').onclick = () => commentsModal.close();
+  commentsModal.addEventListener('close', () => { commentsTask = null; });
+  commentsModal.addEventListener('click', (e) => {
+    if (e.target === commentsModal) commentsModal.close();
+  });
+  $('#comments-list').addEventListener('click', async (e) => {
+    const btn = e.target.closest('[data-act="del-comment"]');
+    if (!btn || !commentsTask || isReadOnly()) return;
+    if (!confirm('删除这条留言？')) return;
+    try {
+      await api(`/tasks/${commentsTask.id}/comments/${encodeURIComponent(btn.dataset.cid)}`, { method: 'DELETE' });
+      await loadComments();
+      await refresh();
+      toast('已删除留言');
+    } catch (err) {
+      toast(err.message, true);
+    }
+  });
+  $('#comment-form').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    if (!commentsTask || isReadOnly()) return;
+    const body = $('#comment-body').value.trim();
+    if (!body) return $('#comment-body').focus();
+    const author = $('#comment-author').value.trim() || 'user';
+    localStorage.setItem('todo.author', author);
+    try {
+      await api(`/tasks/${commentsTask.id}/comments`, { method: 'POST', body: { author, body } });
+      $('#comment-body').value = '';
+      await loadComments();
+      await refresh();
+      toast('已添加留言');
+      $('#comment-body').focus();
+    } catch (err) {
+      toast(err.message, true);
+    }
   });
 
   // 分区下拉框
@@ -525,6 +811,7 @@ function bind() {
 
   // 添加任务
   const addTask = async () => {
+    if (!state.pageId) return toast('先选择一张页', true);
     const desc = $('#input-desc').value.trim();
     const section = $('#input-section').value.trim();
     if (!desc) return $('#input-desc').focus();
@@ -540,6 +827,7 @@ function bind() {
 async function poll() {
   try {
     await refresh();
+    if ($('#comments-modal').open) await loadComments();
     $('#conn').innerHTML = '<span class="ok">● 已连接 server</span>';
   } catch {
     $('#conn').innerHTML = '<span class="bad">● 无法连接 server</span>';
