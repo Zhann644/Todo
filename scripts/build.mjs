@@ -32,13 +32,16 @@ for (const f of ORDER) {
   src = src.replace(/^import\s*\{([^}]+)\}\s*from\s*'\.\/(\w+)\.js';?\s*$/gm, (m, names, from) => {
     for (const part of names.split(',')) {
       const [orig, alias] = part.split(' as ').map((x) => x.trim());
-      renames.push({ local: alias || orig, from, orig });
+      if (orig) renames.push({ local: alias || orig, from, orig });
     }
     return '';
   });
   src = src.replace(/^import\s*\{([^}]+)\}\s*from\s*'(node:\w+)';?\s*$/gm, (m, names, mod) => {
     if (!nodeImports.has(mod)) nodeImports.set(mod, new Set());
-    for (const n of names.split(',')) nodeImports.get(mod).add(n.trim());
+    for (const n of names.split(',')) {
+      const name = n.trim();
+      if (name) nodeImports.get(mod).add(name);
+    }
     return '';
   });
   for (const r of renames) {
@@ -46,7 +49,10 @@ for (const f of ORDER) {
   }
   const exports = [];
   src = src.replace(/^export\s*\{([^}]*)\};?\s*$/gm, (m, names) => {
-    for (const n of names.split(',')) exports.push(n.trim());
+    for (const n of names.split(',')) {
+      const name = n.trim();
+      if (name) exports.push(name);
+    }
     return '';
   });
   src = src.replace(/^export\s+(function|class|const|let|var)\s+(\w+)/gm, (m, kw, n) => {
