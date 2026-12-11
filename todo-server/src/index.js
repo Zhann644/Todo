@@ -4,7 +4,7 @@ import { pathToFileURL } from 'node:url';
 import { Router } from './router.js';
 import { register as registerPages } from './pages.js';
 import { register as registerTasks } from './tasks.js';
-import { allPages, toLine, OPEN, statsFor } from './store.js';
+import { allPages, OPEN, statsFor, shapeTask } from './store.js';
 import { HttpError } from './errors.js';
 
 
@@ -77,7 +77,7 @@ export function createApp() {
         tasks: p.tasks
           .filter((t) => OPEN.includes(t.status))
           .sort((a, b) => a.seq - b.seq)
-          .map((t) => ({ ...t, id: `${p.id}-${t.seq}`, page_id: p.id, line: toLine(t) })),
+          .map((t) => shapeTask(p, t)),
       }));
     if (!section) return groups;
     return groups
@@ -100,7 +100,7 @@ export function createApp() {
       if (p.status !== 'open') continue;
       for (const t of p.tasks) {
         if (t.desc.toLowerCase().includes(like)) {
-          out.push({ page_id: p.id, page_title: p.title, id: `${p.id}-${t.seq}`, seq: t.seq, status: t.status, desc: t.desc, note: t.note, line: toLine(t) });
+          out.push({ page_title: p.title, ...shapeTask(p, t) });
         }
       }
     }
