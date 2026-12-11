@@ -1,12 +1,28 @@
 #!/usr/bin/env node
 // todo — ToDo 工作台 CLI（Agent 与人共用；零 npm 依赖，Node ≥18 内置 fetch）
+//
+// v3：依赖（dep）、子任务（sub）、留言（comment）、分组统计（sections）。
+// 服务端仍是唯一写入口；本文件只做参数解析、展示与 HTTP 调用。
 
+const {
+  readFileSync,
+  writeFileSync,
+  unlinkSync,
+  mkdirSync,
+  copyFileSync,
+  chmodSync,
+  existsSync,
+} = require('node:fs');
+const path = require('node:path');
+const os = require('node:os');
 
-const { readFileSync, writeFileSync, unlinkSync } = require('node:fs');
-
+const HOME = process.env.HOME || process.env.USERPROFILE || os.homedir();
 const BASE = (process.env.TASKS_SERVER || 'http://localhost:7423').replace(/\/$/, '');
-const PAGE_FILE = `${process.env.HOME || process.env.USERPROFILE}/.tasks-page`;
+const PAGE_FILE = `${HOME}/.tasks-page`;
+const TODO_HOME = process.env.TODO_HOME || path.join(HOME, '.local', 'share', 'todo');
 const STATUSES = ['✅', '🚧', '🔲', '❓', '❌'];
+const OPEN_STATUSES = ['🚧', '🔲', '❓'];
+const DEFAULT_AUTHOR = process.env.TASKS_AUTHOR || 'user';
 
 const HELP = `todo — ToDo 工作台 CLI（Agent 与人共用；零 npm 依赖，Node ≥18）
 
@@ -14,6 +30,7 @@ const HELP = `todo — ToDo 工作台 CLI（Agent 与人共用；零 npm 依赖�
   todo page ...       页管理（页 = 一张独立任务清单）
   todo task ...       任务操作（作用于当前页；「task 」前缀可省略）
   todo <跨页命令>     跨页视图与导入导出
+  todo deploy         把已安装的编译版 server 复制到项目目录
 
 页管理:
   todo page                      当前页信息
@@ -26,29 +43,47 @@ const HELP = `todo — ToDo 工作台 CLI（Agent 与人共用；零 npm 依赖�
   todo page rm <id>              删除页（连带任务，不可恢复）
 
 任务操作（[task] 前缀可省略，作用于当前页）:
-  todo [task] list [open|all|状态符|关键词]   列任务（默认 open = 🚧🔲❓）
-  todo [task] add [-s 分区] <描述...>          立卡（🔲）
-  todo [task] show <n>                         单任务全文
+  todo [task] list [open|all|blocked|状态符|关键词]  列任务（默认 open = 🚧🔲❓）
+  todo [task] add [-s 分区] [-p 父任务] [-d 依赖...] <描述...>
+                                               立卡（🔲）；-d 可重复/逗号分隔
+  todo [task] show <n>                         单任务详情（父/依赖/阻塞/留言）
+  todo [task] dep <n> [list]                   查看依赖
+  todo [task] dep <n> add <m...>               追加依赖
+  todo [task] dep <n> rm <m...>                移除依赖
+  todo [task] dep <n> set [m...]               重设依赖（省略 m 即清空）
+  todo [task] sub <n> [list]                   查看子任务（递归）
+  todo [task] sub <n> add <描述...>            在 #n 下新建子任务
+  todo [task] comment <n> [list]               查看留言
+  todo [task] comment <n> add [--author 作者] <文本...>  添加留言
+  todo [task] comment <n> rm <留言id前缀>       删除留言
   todo [task] start <n>                        → 🚧
   todo [task] done <n> [备注]                  → ✅，备注追加
   todo [task] cancel <n> [原因]                → ❌
   todo [task] set <n> <状态符> [备注]          通用状态设置
   todo [task] edit <n> <新描述...>             改描述
   todo [task] note <n> [备注]                  查看/追加备注；-s <备注...> 替换；-c 清除
-  todo [task] rm <n>                           删除任务
-  todo [task] sections                         分区分组统计
+  todo [task] rm <n>                           删除任务（有子任务/被依赖时 409）
+  todo [task] sections                         分区分组统计（含阻塞数）
 
 跨页:
   todo open / pending           跨页待办切片（会话恢复入口）
   todo stats [all]              各页状态计数（all 含归档页）
-  todo export [页id] [文件]      导出 v2 行格式（缺省当前页；给文件名则写文件，否则打印）
-  todo import <文件>            导入 v2 行格式为新页（状态/备注/分区原样保留）
+  todo export [页id] [文件]      导出 v3 行格式（含 @parent/@deps/@comment）
+  todo import <文件>            导入 v3/v2 行格式为新页（依赖/父子/留言尽量还原）
+
+部署（从已安装的 ~/.local/share/todo 复制）:
+  todo deploy [目标目录]        把编译版 server + start.sh 复制到目标目录
+                                  默认 ./.todo/runtime（数据在 ../pages）
+  todo deploy --dest <目录>     同上，显式指定目标目录
 
 环境:
   TASKS_SERVER   server 地址（默认 http://localhost:7423）
   TASKS_PAGE     覆盖当前页 id（默认记录于 ~/.tasks-page）
+  TASKS_AUTHOR   留言默认作者（默认 user，可被 --author 覆盖）
+  TODO_HOME      已安装 bundle 根目录（默认 ~/.local/share/todo）
 
-状态符: ✅ 已完成 · 🚧 进行中 · 🔲 待办 · ❓ 待澄清 · ❌ 已取消`;
+状态符: ✅ 已完成 · 🚧 进行中 · 🔲 待办 · ❓ 待澄清 · ❌ 已取消
+阻塞:   依赖未 ✅/❌ 时任务显示 [阻塞←#n]；依赖缺失也视为阻塞`;
 
 async function api(method, path, body) {
   let res;
@@ -99,12 +134,13 @@ async function currentPage() {
   return pages[0].id;
 }
 
+const allTasks = (pid) => api('GET', `/api/pages/${pid}/tasks?filter=all`);
+
 // 页内 seq（#n）→ 任务对象
-async function resolveTask(n) {
+async function resolveTask(n, tasks) {
   if (!n || Number.isNaN(n)) usageExit('需要任务编号 <n>');
-  const pid = await currentPage();
-  const tasks = await api('GET', `/api/pages/${pid}/tasks?filter=all`);
-  const t = tasks.find((t) => t.seq === n);
+  const list = tasks || (await allTasks(await currentPage()));
+  const t = list.find((x) => x.seq === n);
   if (!t) {
     console.error(`错误: 当前页无任务 #${n}`);
     process.exit(1);
@@ -112,7 +148,67 @@ async function resolveTask(n) {
   return t;
 }
 
-// 列表渲染：按分区分组（保持首次出现顺序），分区作 ## 标题行
+function parseSeqList(args) {
+  const out = [];
+  for (const arg of args) {
+    for (const part of String(arg).split(',')) {
+      const raw = part.trim();
+      if (!raw) continue;
+      const n = Number(raw);
+      if (!Number.isInteger(n) || n <= 0) usageExit(`无效任务编号 '${raw}'`);
+      out.push(n);
+    }
+  }
+  return [...new Set(out)];
+}
+
+// 任务行后缀标记（列表/详情共用；line 本身保持 v2 格式不变）
+function badges(t) {
+  const bits = [];
+  if (t.parent != null) bits.push(`[父:#${t.parent}]`);
+  if (t.children && t.children.length) bits.push(`[子:${t.children.length}]`);
+  if (t.blocked) bits.push(`[阻塞←${(t.blocked_by || []).map((s) => `#${s}`).join(',')}]`);
+  if (t.deps && t.deps.length) bits.push(`[依赖:${t.deps.map((s) => `#${s}`).join(',')}]`);
+  if (t.comment_count) bits.push(`[留言:${t.comment_count}]`);
+  return bits.length ? '  ' + bits.join(' ') : '';
+}
+
+const formatTask = (t, depth = 0) => `${'  '.repeat(depth)}${t.line}${badges(t)}`;
+
+function formatComment(c) {
+  const when = (c.created_at || '').replace('T', ' ').slice(0, 19);
+  const body = String(c.body ?? '').replace(/\n/g, '\n    ');
+  return `  ${c.id}  ${c.author}  ${when}\n    ${body}`;
+}
+
+// 同组内按父子关系排成树；父不在本组时作为根（并用 [父:#n] 标出）
+function treeRows(items) {
+  const seqs = new Set(items.map((t) => t.seq));
+  const children = new Map();
+  for (const t of items) {
+    if (t.parent != null && t.parent !== t.seq && seqs.has(t.parent)) {
+      if (!children.has(t.parent)) children.set(t.parent, []);
+      children.get(t.parent).push(t);
+    }
+  }
+  for (const arr of children.values()) arr.sort((a, b) => a.seq - b.seq);
+  const roots = items
+    .filter((t) => !(t.parent != null && t.parent !== t.seq && seqs.has(t.parent)))
+    .sort((a, b) => a.seq - b.seq);
+  const rows = [];
+  const seen = new Set();
+  const walk = (t, depth) => {
+    if (seen.has(t.seq)) return;
+    seen.add(t.seq);
+    rows.push({ t, depth });
+    for (const child of children.get(t.seq) || []) walk(child, depth + 1);
+  };
+  for (const root of roots) walk(root, 0);
+  for (const t of items) if (!seen.has(t.seq)) walk(t, 0); // 容忍手工文件里的环
+  return rows;
+}
+
+// 列表渲染：按分区分组（保持首次出现顺序），分区标题带计数；组内嵌套缩进
 function renderTasks(tasks) {
   const groups = new Map();
   for (const t of tasks) {
@@ -122,8 +218,13 @@ function renderTasks(tasks) {
   }
   const out = [];
   for (const [k, items] of groups) {
-    out.push(k ? `## ${k}` : '##（未分区）');
-    for (const t of items) out.push(t.line);
+    const open = items.filter((t) => OPEN_STATUSES.includes(t.status)).length;
+    const done = items.filter((t) => t.status === '✅').length;
+    const blocked = items.filter((t) => t.blocked).length;
+    out.push(
+      `## ${k || '（未分区）'}（${items.length} 项 · 待办 ${open} · 完成 ${done} · 阻塞 ${blocked}）`,
+    );
+    for (const { t, depth } of treeRows(items)) out.push(formatTask(t, depth));
   }
   return out.join('\n');
 }
@@ -134,23 +235,159 @@ function usageExit(msg) {
   process.exit(1);
 }
 
+// ── 导入解析：v3/v2 行格式 → 任务对象数组 ──
+function parseImportText(text) {
+  const tasks = [];
+  let section = null;
+  let last = null;
+  for (const raw of text.split('\n')) {
+    const line = raw.replace(/\r$/, '');
+    const sm = line.match(/^## ?(.*)$/);
+    if (sm) {
+      section = sm[1].trim() || null;
+      last = null;
+      continue;
+    }
+    const tm = line.match(/^#(\d+) (✅|🚧|🔲|❓|❌) (.*)$/);
+    if (tm) {
+      const i = tm[3].indexOf(' —— ');
+      last = {
+        seq: Number(tm[1]),
+        status: tm[2],
+        section,
+        desc: (i >= 0 ? tm[3].slice(0, i) : tm[3]).trim(),
+        note: i >= 0 ? tm[3].slice(i + 4).trim() : '',
+        parent: null,
+        deps: [],
+        comments: [],
+      };
+      tasks.push(last);
+      continue;
+    }
+    const mm = line.match(/^ {2}@(parent|deps|comment) (.*)$/);
+    if (mm && last) {
+      const value = mm[2].trim();
+      if (mm[1] === 'parent' && /^\d+$/.test(value)) last.parent = Number(value);
+      else if (mm[1] === 'deps') {
+        last.deps = value
+          .split(',')
+          .map((s) => Number(s.trim()))
+          .filter((n) => Number.isInteger(n) && n > 0);
+      } else if (mm[1] === 'comment') {
+        try {
+          const c = JSON.parse(value);
+          if (c && typeof c.body === 'string') {
+            last.comments.push({
+              author: String(c.author || 'user'),
+              body: c.body,
+            });
+          }
+        } catch {
+          // 忽略损坏的留言行
+        }
+      }
+    }
+  }
+  return tasks;
+}
+
+// ── 导出渲染：v3 行格式（含可选元数据行）──
+function renderExport(tasks) {
+  const groups = new Map();
+  for (const t of [...tasks].sort((a, b) => a.seq - b.seq)) {
+    const k = t.section || '';
+    if (!groups.has(k)) groups.set(k, []);
+    groups.get(k).push(t);
+  }
+  const lines = [];
+  for (const [k, items] of groups) {
+    lines.push(k ? `## ${k}` : '##');
+    for (const t of items) {
+      lines.push(t.line);
+      if (t.parent != null) lines.push(`  @parent ${t.parent}`);
+      if (t.deps && t.deps.length) lines.push(`  @deps ${t.deps.join(',')}`);
+      for (const c of t.comments || []) {
+        lines.push(
+          `  @comment ${JSON.stringify({
+            id: c.id,
+            author: c.author,
+            body: c.body,
+            created_at: c.created_at,
+          })}`,
+        );
+      }
+    }
+  }
+  return lines.length ? lines.join('\n') + '\n' : '';
+}
+
+// ── 部署：把已安装 bundle 里的编译版 server 复制到目标项目 ──
+function copyExecutable(src, dest) {
+  copyFileSync(src, dest);
+  chmodSync(dest, 0o755);
+}
+
+function deploy(args) {
+  let dest = null;
+  for (let i = 0; i < args.length; i++) {
+    const arg = args[i];
+    if (arg === '--dest') {
+      const value = args[++i];
+      if (!value) usageExit('deploy [目标目录]（--dest <目录>）');
+      dest = path.resolve(value);
+    } else if (arg === '--help' || arg === '-h') {
+      console.log(HELP);
+      process.exit(0);
+    } else if (arg.startsWith('-')) {
+      usageExit(`未知 deploy 参数 '${arg}'`);
+    } else if (dest) {
+      usageExit(`多余的参数 '${arg}'`);
+    } else {
+      dest = path.resolve(arg);
+    }
+  }
+  if (!dest) dest = path.resolve(process.cwd(), '.todo', 'runtime');
+
+  // 只从已安装 bundle 取文件；不需要源码/构建工具
+  const srcDir = path.join(TODO_HOME, 'server');
+  const files = [
+    ['todo-server', path.join(srcDir, 'todo-server')],
+    ['start.sh', path.join(srcDir, 'start.sh')],
+  ];
+  const missing = files.filter(([, file]) => !existsSync(file)).map(([name]) => name);
+  if (missing.length) {
+    usageExit(
+      `未找到已安装的 server 文件（${srcDir}: ${missing.join(', ')}）；请先安装 bundle（scripts/install.sh cli）`,
+    );
+  }
+
+  mkdirSync(dest, { recursive: true });
+  for (const [name, src] of files) copyExecutable(src, path.join(dest, name));
+
+  const dataDir = path.join(path.dirname(dest), 'pages');
+  console.log('已部署 server:');
+  console.log(`  程序     ${path.join(dest, 'todo-server')}`);
+  console.log(`  启停     ${path.join(dest, 'start.sh')}`);
+  console.log(`  数据     ${dataDir}`);
+  console.log(`  来源     ${srcDir}`);
+  console.log(`  启动     ${path.join(dest, 'start.sh')} start`);
+  console.log('  提示     若该目录的 server 正在运行，执行 start.sh restart 加载新文件');
+}
+
 // 统一参数解构：argv = [node, script, cmd, ...rest]
 let [, , cmd, ...rest] = process.argv;
 
 if (!cmd || cmd === 'help' || cmd === '-h' || cmd === '--help') {
-  // noop（下方处理）
   console.log(HELP);
   process.exit(0);
 }
-
-
 
 // 统一语义：todo task <子命令> 等价于省略 task 的快捷形式
 if (cmd === 'task') {
   cmd = rest[0];
   rest = rest.slice(1);
   if (!cmd) {
-    console.error('错误: task 需要子命令（list/add/show/start/done/cancel/set/edit/note/rm/sections）');
+    console.error('错误: task 需要子命令（list/add/dep/sub/comment/show/start/done/cancel/set/edit/note/rm/sections）');
     process.exit(1);
   }
 }
@@ -167,7 +404,7 @@ if (cmd === 'task') {
           for (const p of pages) {
             const cur = p.id === activePageId();
             console.log(
-              `#${p.id}${cur ? ' *' : '  '} [${p.status}] ${p.title} （总 ${p.stats.total}，待办 ${p.stats.open}）`,
+              `#${p.id}${cur ? ' *' : '  '} [${p.status}] ${p.title} （总 ${p.stats.total}，待办 ${p.stats.open}，阻塞 ${p.stats.blocked || 0}）`,
             );
           }
           return;
@@ -175,7 +412,9 @@ if (cmd === 'task') {
         if (p0 === 'current') {
           const id = await currentPage();
           const p = await api('GET', `/api/pages/${id}`);
-          return console.log(`#${p.id} [${p.status}] ${p.title}（总 ${p.stats.total}，待办 ${p.stats.open}）`);
+          return console.log(
+            `#${p.id} [${p.status}] ${p.title}（总 ${p.stats.total}，待办 ${p.stats.open}，阻塞 ${p.stats.blocked || 0}）`,
+          );
         }
         if (p0 === 'add') {
           const title = rest.slice(1).join(' ').trim();
@@ -205,13 +444,17 @@ if (cmd === 'task') {
           return console.log(`#${p.id} [${p.status}] ${p.title}（封存，只读）`);
         }
         if (p0 === 'rm') {
-        const id = Number(rest[1]);
-        if (!id) usageExit('page rm <id>');
-        const r = await api('DELETE', `/api/pages/${id}`);
-        if (activePageId() === id) { try { unlinkSync(PAGE_FILE); } catch {} }
-        return console.log(`已删除页 #${id} ${r.title}`);
-      }
-      if (p0 === 'unarchive') {
+          const id = Number(rest[1]);
+          if (!id) usageExit('page rm <id>');
+          const r = await api('DELETE', `/api/pages/${id}`);
+          if (activePageId() === id) {
+            try {
+              unlinkSync(PAGE_FILE);
+            } catch {}
+          }
+          return console.log(`已删除页 #${id} ${r.title}`);
+        }
+        if (p0 === 'unarchive') {
           const id = Number(rest[1]);
           if (!id) usageExit('page unarchive <id>');
           const p = await api('POST', `/api/pages/${id}/unarchive`);
@@ -222,47 +465,192 @@ if (cmd === 'task') {
         break;
       }
 
-      // ── 任务 ──
+      // ── 任务列表 ──
       case 'list': {
         const pid = await currentPage();
-        const f = rest[0] || 'open';
-        let filter = 'open';
-        if (f === 'open' || f === 'all') filter = f;
-        else if (STATUSES.includes(f)) filter = encodeURIComponent(f);
+        const tasks = await allTasks(pid);
+        const f = rest.join(' ').trim() || 'open';
+        let hits;
+        if (f === 'all') hits = tasks;
+        else if (f === 'open') hits = tasks.filter((t) => OPEN_STATUSES.includes(t.status));
+        else if (f === 'blocked') hits = tasks.filter((t) => OPEN_STATUSES.includes(t.status) && t.blocked);
+        else if (STATUSES.includes(f)) hits = tasks.filter((t) => t.status === f);
         else {
-          // 关键词：全量拉取后本地过滤（描述/备注/分区）
           const kw = f.toLowerCase();
-          const tasks = await api('GET', `/api/pages/${pid}/tasks?filter=all`);
-          const hits = tasks.filter((t) =>
+          hits = tasks.filter((t) =>
             [t.desc, t.note, t.section].filter(Boolean).some((s) => s.toLowerCase().includes(kw)),
           );
-          return console.log(hits.length ? renderTasks(hits) : '（无匹配）');
         }
-        const tasks = await api('GET', `/api/pages/${pid}/tasks?filter=${filter}`);
-        return console.log(tasks.length ? renderTasks(tasks) : '（无任务）');
+        if (!hits.length) {
+          return console.log(f === 'blocked' ? '（无阻塞任务）' : f === 'open' || f === 'all' ? '（无任务）' : '（无匹配）');
+        }
+        return console.log(renderTasks(hits));
       }
 
+      // ── 新建任务（支持父任务/依赖/分区）──
       case 'add': {
         let section = '';
+        let parent = null;
+        const deps = [];
         const descParts = [];
         for (let i = 0; i < rest.length; i++) {
-          if (rest[i] === '-s') section = rest[++i] ?? '';
-          else descParts.push(rest[i]);
+          const arg = rest[i];
+          if (arg === '-s' || arg === '--section') section = rest[++i] ?? '';
+          else if (arg === '-p' || arg === '--parent') parent = rest[++i] ?? null;
+          else if (arg === '-d' || arg === '--dep') deps.push(...parseSeqList([rest[++i] ?? '']));
+          else descParts.push(arg);
         }
         const desc = descParts.join(' ').trim();
-        if (!desc) usageExit('add [-s 分区] <描述...>');
+        if (!desc) usageExit('add [-s 分区] [-p 父任务] [-d 依赖...] <描述...>');
         const pid = await currentPage();
-        const t = await api('POST', `/api/pages/${pid}/tasks`, { desc, section });
-        return console.log(t.line);
+        const body = { desc };
+        if (section) body.section = section;
+        if (parent !== null && parent !== '') body.parent = parent;
+        if (deps.length) body.deps = deps;
+        const t = await api('POST', `/api/pages/${pid}/tasks`, body);
+        return console.log(formatTask(t));
       }
 
+      // ── 单任务详情 ──
       case 'show': {
         const t = await resolveTask(Number(rest[0]));
-        console.log(`分区: ${t.section || '—'}`);
-        console.log(`状态: ${t.status}`);
-        console.log(`描述: ${t.desc}`);
+        console.log(`#${t.seq} ${t.status} ${t.desc}`);
+        console.log(`id: ${t.id} · 页: #${t.page_id} · 分区: ${t.section || '—'}`);
         if (t.note) console.log(`备注: ${t.note}`);
+        console.log(`父任务: ${t.parent != null ? `#${t.parent}` : '—'}`);
+        console.log(`依赖: ${t.deps.length ? t.deps.map((s) => `#${s}`).join(', ') : '—'}`);
+        console.log(
+          `阻塞: ${t.blocked ? `是（等待 ${t.blocked_by.map((s) => `#${s}`).join('、')}）` : '否'}`,
+        );
+        console.log(`子任务: ${t.children.length ? t.children.map((s) => `#${s}`).join(', ') : '—'}`);
+        console.log(`被依赖: ${t.dependents.length ? t.dependents.map((s) => `#${s}`).join(', ') : '—'}`);
+        console.log(`留言 (${t.comment_count}):`);
+        if (!t.comments.length) console.log('  （无）');
+        else for (const c of t.comments) console.log(formatComment(c));
         return;
+      }
+
+      // ── 依赖 ──
+      case 'dep': {
+        const n = Number(rest[0]);
+        if (!Number.isInteger(n) || n <= 0) usageExit('dep <n> [list|add <m...>|rm <m...>|set <m...>]');
+        const pid = await currentPage();
+        const tasks = await allTasks(pid);
+        const t = await resolveTask(n, tasks);
+        const action = rest[1] || 'list';
+        if (action === 'list') {
+          if (!t.deps.length) return console.log(`#${n} 无依赖`);
+          const bySeq = new Map(tasks.map((x) => [x.seq, x]));
+          console.log(`#${n} 的依赖:`);
+          for (const seq of t.deps) {
+            const d = bySeq.get(seq);
+            console.log(`  #${seq} ${d ? `${d.status} ${d.desc}` : '（缺失）'}`);
+          }
+          if (t.blocked) console.log(`  → 阻塞，等待 ${t.blocked_by.map((s) => `#${s}`).join('、')}`);
+          return;
+        }
+        const nums = parseSeqList(rest.slice(2));
+        let next;
+        if (action === 'add') {
+          if (!nums.length) usageExit('dep <n> add <m...>');
+          next = [...new Set([...t.deps, ...nums])];
+        } else if (action === 'rm') {
+          if (!nums.length) usageExit('dep <n> rm <m...>');
+          next = t.deps.filter((s) => !nums.includes(s));
+        } else if (action === 'set') {
+          next = nums;
+        } else {
+          usageExit(`未知子命令 'dep ${action}'`);
+        }
+        const r = await api('PATCH', `/api/tasks/${t.id}`, { deps: next });
+        return console.log(formatTask(r));
+      }
+
+      // ── 子任务 ──
+      case 'sub': {
+        const n = Number(rest[0]);
+        if (!Number.isInteger(n) || n <= 0) usageExit('sub <n> [list|add <描述...>]');
+        const action = rest[1] || 'list';
+        if (action === 'add') {
+          const desc = rest.slice(2).join(' ').trim();
+          if (!desc) usageExit('sub <n> add <描述...>');
+          const parent = await resolveTask(n);
+          const t = await api('POST', `/api/pages/${parent.page_id}/tasks`, { desc, parent: n });
+          return console.log(formatTask(t, 1));
+        }
+        if (action === 'list') {
+          const pid = await currentPage();
+          const tasks = await allTasks(pid);
+          await resolveTask(n, tasks);
+          const children = new Map();
+          for (const t of tasks) {
+            if (t.parent == null) continue;
+            if (!children.has(t.parent)) children.set(t.parent, []);
+            children.get(t.parent).push(t);
+          }
+          for (const arr of children.values()) arr.sort((a, b) => a.seq - b.seq);
+          const rows = [];
+          const seen = new Set();
+          const walk = (seq, depth) => {
+            for (const t of children.get(seq) || []) {
+              if (seen.has(t.seq)) continue;
+              seen.add(t.seq);
+              rows.push({ t, depth });
+              walk(t.seq, depth + 1);
+            }
+          };
+          walk(n, 0);
+          if (!rows.length) return console.log(`#${n} 无子任务`);
+          console.log(`#${n} 的子任务:`);
+          return console.log(rows.map(({ t, depth }) => formatTask(t, depth + 1)).join('\n'));
+        }
+        usageExit(`未知子命令 'sub ${action}'`);
+        break;
+      }
+
+      // ── 留言 ──
+      case 'comment': {
+        const n = Number(rest[0]);
+        if (!Number.isInteger(n) || n <= 0) usageExit('comment <n> [list|add <文本...>|rm <留言id>]');
+        const t = await resolveTask(n);
+        const action = rest[1] || 'list';
+        if (action === 'list') {
+          const comments = await api('GET', `/api/tasks/${t.id}/comments`);
+          if (!comments.length) return console.log(`#${n} 无留言`);
+          console.log(`#${n} 的留言 (${comments.length}):`);
+          return console.log(comments.map(formatComment).join('\n'));
+        }
+        if (action === 'add') {
+          let author = DEFAULT_AUTHOR;
+          const bodyParts = [];
+          for (let i = 2; i < rest.length; i++) {
+            if (rest[i] === '-a' || rest[i] === '--author') author = rest[++i] ?? author;
+            else bodyParts.push(rest[i]);
+          }
+          const body = bodyParts.join(' ').trim();
+          if (!body) usageExit('comment <n> add [--author 作者] <文本...>');
+          const c = await api('POST', `/api/tasks/${t.id}/comments`, { author, body });
+          return console.log(`已添加留言 ${c.id}（${c.author}）到 #${n}`);
+        }
+        if (action === 'rm') {
+          const prefix = rest[2];
+          if (!prefix) usageExit('comment <n> rm <留言id前缀>');
+          const comments = await api('GET', `/api/tasks/${t.id}/comments`);
+          const hits = comments.filter((c) => c.id === prefix || c.id.startsWith(prefix));
+          if (hits.length !== 1) {
+            console.error(
+              hits.length ? `错误: 前缀匹配到 ${hits.length} 条留言，请写更长前缀` : `错误: 无匹配 '${prefix}'`,
+            );
+            process.exit(1);
+          }
+          const r = await api(
+            'DELETE',
+            `/api/tasks/${t.id}/comments/${encodeURIComponent(hits[0].id)}`,
+          );
+          return console.log(`已删除留言 ${r.id}（#${n} 剩 ${r.comment_count} 条）`);
+        }
+        usageExit(`未知子命令 'comment ${action}'`);
+        break;
       }
 
       case 'start': {
@@ -310,17 +698,23 @@ if (cmd === 'task') {
 
       case 'sections': {
         const pid = await currentPage();
-        const tasks = await api('GET', `/api/pages/${pid}/tasks?filter=all`);
+        const tasks = await allTasks(pid);
         const groups = new Map();
         for (const t of tasks) {
           const k = t.section || '';
-          if (!groups.has(k)) groups.set(k, { total: 0, open: 0 });
+          if (!groups.has(k)) groups.set(k, { total: 0, open: 0, done: 0, blocked: 0 });
           const g = groups.get(k);
           g.total++;
-          if (['🚧', '🔲', '❓'].includes(t.status)) g.open++;
+          if (OPEN_STATUSES.includes(t.status)) g.open++;
+          if (t.status === '✅') g.done++;
+          if (t.blocked && OPEN_STATUSES.includes(t.status)) g.blocked++;
         }
         if (!groups.size) return console.log('（无任务）');
-        for (const [k, g] of groups) console.log(`${k || "（未分区）"}  总 ${g.total}，待办 ${g.open}`);
+        for (const [k, g] of groups) {
+          console.log(
+            `${k || '（未分区）'}  总 ${g.total} · 待办 ${g.open} · 完成 ${g.done} · 阻塞 ${g.blocked}`,
+          );
+        }
         return;
       }
 
@@ -362,31 +756,30 @@ if (cmd === 'task') {
         for (const s of stats) {
           const c = s.counts;
           console.log(
-            `#${s.page.id} [${s.page.status}] ${s.page.title}: 总 ${s.total}，待办 ${s.open}` +
+            `#${s.page.id} [${s.page.status}] ${s.page.title}: 总 ${s.total}，待办 ${s.open}，阻塞 ${s.blocked || 0}` +
               ` （✅${c['✅']} 🚧${c['🚧']} 🔲${c['🔲']} ❓${c['❓']} ❌${c['❌']}）`,
           );
         }
         return;
       }
 
-      // ── 数据货币：v2 行格式导入/导出 ──
+      // ── 数据货币：v3 行格式导入/导出 ──
       case 'export': {
-        const pid = rest[0] && Number(rest[0]) ? Number(rest[0]) : await currentPage();
-        const page = await api('GET', `/api/pages/${pid}`);
-        const tasks = await api('GET', `/api/pages/${pid}/tasks?filter=all`);
-        const lines = [`# ${page.title}`, ''];
-        let last;
-        for (const t of tasks) {
-          if (t.section !== last) {
-            lines.push(`## ${t.section ?? ''}`);
-            last = t.section;
-          }
-          lines.push(t.line);
+        let pid;
+        let file;
+        if (rest[0] && /^\d+$/.test(rest[0])) {
+          pid = Number(rest[0]);
+          file = rest[1];
+        } else {
+          pid = await currentPage();
+          file = rest[0];
         }
-        const out = lines.join('\n') + '\n';
-        if (rest[1]) {
-          writeFileSync(rest[1], out);
-          return console.log(`已导出 ${tasks.length} 项 → ${rest[1]}`);
+        const page = await api('GET', `/api/pages/${pid}`);
+        const tasks = await allTasks(pid);
+        const out = `# ${page.title}\n\n${renderExport(tasks)}`;
+        if (file) {
+          writeFileSync(file, out);
+          return console.log(`已导出 ${tasks.length} 项 → ${file}`);
         }
         return process.stdout.write(out);
       }
@@ -398,30 +791,52 @@ if (cmd === 'task') {
         const title =
           (text.match(/^# (.+)$/m) || [])[1]?.trim() ||
           file.split(/[\\/]/).pop().replace(/\.\w+$/, '');
+        const parsed = parseImportText(text);
         const page = await api('POST', '/api/pages', { title });
-        let section = null;
-        let n = 0;
-        for (const raw of text.split('\n')) {
-          const s = raw.trim();
-          if (s.startsWith('## ')) {
-            section = s.slice(3).trim() || null;
-            continue;
+
+        // 先建全部任务，再补关系，避免父/依赖在被引用任务之前出现
+        const created = new Map();
+        const warnings = [];
+        for (const old of parsed) {
+          const t = await api('POST', `/api/pages/${page.id}/tasks`, {
+            desc: old.desc,
+            section: old.section,
+          });
+          created.set(old.seq, t);
+        }
+        for (const old of parsed) {
+          const t = created.get(old.seq);
+          const fields = {};
+          if (old.status !== '🔲') fields.status = old.status;
+          if (old.note) fields.noteSet = old.note;
+          if (old.parent != null) {
+            const parent = created.get(old.parent);
+            if (parent) fields.parent = parent.seq;
+            else warnings.push(`#${old.seq} 的父任务 #${old.parent} 不在文件中，已忽略`);
           }
-          const m = s.match(/^#(\d+) (✅|🚧|🔲|❓|❌) (.+)$/);
-          if (!m) continue;
-          const i = m[3].indexOf(' —— ');
-          const desc = (i >= 0 ? m[3].slice(0, i) : m[3]).trim();
-          const note = i >= 0 ? m[3].slice(i + 4).trim() : '';
-          if (!desc) continue;
-          const t = await api('POST', `/api/pages/${page.id}/tasks`, { desc, section });
-          if (m[2] !== '🔲' || note) {
-            await api('PATCH', `/api/tasks/${t.id}`, { status: m[2], ...(note && { note }) });
+          if (old.deps.length) {
+            const deps = old.deps.map((s) => created.get(s)?.seq).filter((n) => n != null);
+            if (deps.length !== old.deps.length) {
+              warnings.push(`#${old.seq} 的部分依赖不在文件中，已忽略缺失项`);
+            }
+            if (deps.length) fields.deps = [...new Set(deps)];
           }
-          n++;
+          if (Object.keys(fields).length) {
+            await api('PATCH', `/api/tasks/${t.id}`, fields);
+          }
+          for (const c of old.comments) {
+            await api('POST', `/api/tasks/${t.id}/comments`, { author: c.author, body: c.body });
+          }
         }
         pinPage(page.id);
-        return console.log(`已导入 ${n} 项 → #${page.id} ${page.title}（已设为当前页）`);
+        for (const w of warnings) console.error(`警告: ${w}`);
+        return console.log(
+          `已导入 ${parsed.length} 项 → #${page.id} ${page.title}（已设为当前页）`,
+        );
       }
+
+      case 'deploy':
+        return deploy(rest);
 
       default:
         usageExit(`未知命令 '${cmd}'`);
